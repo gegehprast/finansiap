@@ -334,6 +334,26 @@ export function Empty({
 // Sheet (bottom sheet on mobile, centered panel on desktop)
 // ---------------------------------------------------------------------------
 
+/**
+ * Page scroll lock shared by every open sheet. Counted, so sheets opened on
+ * top of each other can close in any order: the page unlocks only when the
+ * last one closes. (Saving and restoring the previous overflow value could
+ * "restore" a locked page and leave it unscrollable.)
+ */
+let scrollLocks = 0
+
+function lockPageScroll(): () => void {
+  scrollLocks++
+  document.body.style.overflow = "hidden"
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    scrollLocks = Math.max(0, scrollLocks - 1)
+    if (scrollLocks === 0) document.body.style.overflow = ""
+  }
+}
+
 export function Sheet({
   open,
   onClose,
@@ -356,11 +376,10 @@ export function Sheet({
       if (e.key === "Escape") onClose()
     }
     document.addEventListener("keydown", onKey)
-    const prev = document.body.style.overflow
-    document.body.style.overflow = "hidden"
+    const unlock = lockPageScroll()
     return () => {
       document.removeEventListener("keydown", onKey)
-      document.body.style.overflow = prev
+      unlock()
     }
   }, [open, onClose])
 
@@ -391,7 +410,7 @@ export function Sheet({
             <X className="size-5" />
           </IconButton>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4">
           {children}
         </div>
         {footer ? (
