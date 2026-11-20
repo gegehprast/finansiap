@@ -45,6 +45,6 @@ WORKDIR /app/apps/backend
 EXPOSE 3001
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
-  CMD bun -e 'fetch("http://127.0.0.1:3001/api/health").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'
+  CMD bun -e 'const h=process.env.HOST;fetch(`http://${!h||h==="0.0.0.0"?"127.0.0.1":h}:${process.env.PORT}/api/health`).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
