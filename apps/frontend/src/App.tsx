@@ -134,7 +134,12 @@ function BottomNav() {
   const pickers = useFilePickers(
     (files, source) => void scan.start({ files, source }),
   )
-  const pressedAt = useRef<number | null>(null)
+  const longPress = useRef(false)
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const cancelHold = () => {
+    if (holdTimer.current) clearTimeout(holdTimer.current)
+    holdTimer.current = null
+  }
 
   const item = (href: string, label: string, icon: React.ReactNode) => {
     const active = href === "/" ? location === "/" : location.startsWith(href)
@@ -164,27 +169,31 @@ function BottomNav() {
             type="button"
             aria-label="Add (hold for camera)"
             title="Add — hold to open the camera"
+            // Open on click (not pointerup): on touchscreens a click follows
+            // pointerup and would land on the just-opened sheet's backdrop,
+            // closing it again. Holding marks a long-press; the click that
+            // ends it opens the camera (a click may open a file picker).
             onPointerDown={() => {
-              pressedAt.current = Date.now()
+              longPress.current = false
+              if (holdTimer.current) clearTimeout(holdTimer.current)
+              holdTimer.current = setTimeout(() => {
+                longPress.current = true
+                navigator.vibrate?.(15)
+              }, 450)
             }}
-            onPointerUp={() => {
-              const held = pressedAt.current
-                ? Date.now() - pressedAt.current
-                : 0
-              pressedAt.current = null
-              if (held > 450) pickers.openCamera()
-              else ui.openAdd()
-            }}
-            onPointerLeave={() => {
-              pressedAt.current = null
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault()
+            onPointerUp={cancelHold}
+            onPointerLeave={cancelHold}
+            onPointerCancel={cancelHold}
+            onClick={() => {
+              if (longPress.current) {
+                longPress.current = false
+                pickers.openCamera()
+              } else {
                 ui.openAdd()
               }
             }}
             onContextMenu={(e) => e.preventDefault()}
+            style={{ WebkitTouchCallout: "none" }}
             className="-mt-5 flex size-14 select-none items-center justify-center rounded-2xl bg-accent text-white shadow-lg shadow-accent/30 transition active:scale-95 dark:text-[#0b1a13]"
           >
             {scan.busy ? (

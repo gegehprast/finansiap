@@ -157,7 +157,18 @@ export function Field({
 }
 
 const inputBase =
-  "w-full rounded-xl border bg-surface px-3 text-ink outline-none transition placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/20"
+  "rounded-xl border bg-surface px-3 text-ink outline-none transition placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/20"
+
+/**
+ * Full width by default, unless the caller sizes the control itself
+ * (w-32, flex-1…). Both classes together would leave the winner to CSS
+ * order, which squashed side-by-side fields.
+ */
+function sizing(className: string | undefined): string {
+  return className && /(^|\s)(w-|flex-|basis-)/.test(className)
+    ? "min-w-0"
+    : "w-full"
+}
 
 export function Input({
   flagged,
@@ -169,6 +180,7 @@ export function Input({
       {...rest}
       className={cx(
         inputBase,
+        sizing(className),
         "h-11",
         flagged ? "border-warn bg-warn-soft/40" : "border-line",
         className,
@@ -188,6 +200,7 @@ export function Select({
       {...rest}
       className={cx(
         inputBase,
+        sizing(className),
         "h-11 appearance-none bg-[length:16px] bg-[right_0.75rem_center] bg-no-repeat pr-9",
         "bg-[url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a9e9a' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")]",
         flagged ? "border-warn bg-warn-soft/40" : "border-line",
@@ -206,7 +219,12 @@ export function Textarea({
   return (
     <textarea
       {...rest}
-      className={cx(inputBase, "min-h-20 border-line py-2", className)}
+      className={cx(
+        inputBase,
+        sizing(className),
+        "min-h-20 border-line py-2",
+        className,
+      )}
     />
   )
 }

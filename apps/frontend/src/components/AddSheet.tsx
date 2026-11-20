@@ -7,12 +7,17 @@ import {
   Plus,
   Sparkles,
 } from "lucide-react"
-import { type FormEvent, useRef, useState } from "react"
+import { type FormEvent, useEffect, useRef, useState } from "react"
 import { useUi } from "@/components/app-state"
 import { Button, Sheet, Spinner, Textarea, useToast } from "@/components/ui"
 import { api, errorMessage, unwrap } from "@/lib/api"
 import { timeZone } from "@/lib/format"
-import { DuplicateScanError, type ScanSource, uploadScan } from "@/lib/scan"
+import {
+  DuplicateScanError,
+  extractTransfer,
+  type ScanSource,
+  uploadScan,
+} from "@/lib/scan"
 
 /** Hook for starting a scan from anywhere; handles duplicates with a confirm. */
 export function useStartScan() {
@@ -204,21 +209,27 @@ export function AddSheet() {
         />
       </div>
 
-      {pasteBox ? (
+      {pasteBox && !pasteText ? (
+        <div className="mt-4 space-y-1.5">
+          <PasteTarget
+            onFiles={(files) => void scan.start({ files, source: "paste" })}
+            onText={setPasteText}
+          />
+          <p className="px-1 text-[13px] text-faint">
+            {window.isSecureContext
+              ? "Couldn't read the clipboard directly. Long-press the box above and choose Paste."
+              : "Reading the clipboard with one tap needs HTTPS. Long-press the box above and choose Paste — images and text both work."}
+          </p>
+        </div>
+      ) : null}
+
+      {pasteBox && pasteText ? (
         <div className="mt-4 space-y-2">
           <Textarea
-            autoFocus
             value={pasteText}
             onChange={(e) => setPasteText(e.target.value)}
-            onPaste={(e) => {
-              const files = Array.from(e.clipboardData.files)
-              if (files.length) {
-                e.preventDefault()
-                void scan.start({ files, source: "paste" })
-              }
-            }}
-            placeholder="Paste the receipt, email or transfer confirmation here"
             rows={5}
+            aria-label="Pasted text"
           />
           <Button
             variant="primary"
@@ -257,6 +268,48 @@ export function AddSheet() {
         Tip: paste or drop a receipt anywhere in the app.
       </p>
     </Sheet>
+  )
+}
+
+/**
+ * A paste target that accepts images, not just text. A <textarea> can only
+ * receive text, and mobile browsers don't even offer "Paste" on one when the
+ * clipboard holds an image; a contenteditable area gets both. Nothing typed
+ * or pasted stays in it: the content is handed off and the area is cleared.
+ */
+function PasteTarget({
+  onFiles,
+  onText,
+}: {
+  onFiles: (files: File[]) => void
+  onText: (text: string) => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => ref.current?.focus(), [])
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: needs contenteditable to receive pasted images
+    <div
+      role="textbox"
+      tabIndex={0}
+      aria-label="Paste a receipt image or text here"
+      ref={ref}
+      contentEditable
+      suppressContentEditableWarning
+      onPaste={(e) => {
+        e.preventDefault()
+        const data = extractTransfer(e.clipboardData)
+        if (!data) return
+        if (data.files.length) onFiles(data.files)
+        else if (data.text) onText(data.text)
+      }}
+      onInput={(e) => {
+        // Typed (not pasted) input: move it to the text box.
+        const text = e.currentTarget.innerText
+        e.currentTarget.textContent = ""
+        if (text.trim()) onText(text)
+      }}
+      className="flex min-h-28 items-center justify-center rounded-xl border-2 border-dashed border-accent/50 bg-surface px-4 text-center text-sm text-muted outline-none focus:border-accent empty:before:content-['Paste_here'] empty:before:text-faint"
+    />
   )
 }
 
