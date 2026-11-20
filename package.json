@@ -5,7 +5,8 @@
     "private": true,
     "scripts": {
         "dev": "docker compose stop app >/dev/null 2>&1; docker compose up -d postgres redis && concurrently -k -n api,web -c green,cyan \"bun run backend:dev\" \"bun run frontend:dev\"",
-        "up": "docker compose up -d --build",
+        "up": "docker compose up -d",
+        "rebuild": "docker compose up -d --build",
         "down": "docker compose down",
         "logs": "docker compose logs -f app",
         "test": "bun run result:test && bun run server:test && bun run shared:test && bun run backend:test",

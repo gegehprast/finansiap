@@ -70,7 +70,8 @@ Open http://localhost:5173. The dev server proxies `/api`, `/auth` and `/ws` to 
 | Command | What it does |
 |---|---|
 | `bun run dev` | Infra + backend + frontend with reload |
-| `bun run up` / `down` / `logs` | The full Docker stack |
+| `bun run up` / `down` / `logs` | Start / stop / follow the full Docker stack (builds only if no image exists) |
+| `bun run rebuild` | Rebuild the app image and restart it, after changing code |
 | `bun run test` | All tests (backend integration tests use the `finansiap_test` database and refuse to run against anything else) |
 | `bun run typecheck` | Backend, frontend and shared |
 | `bun run backend:db:generate` | Create a migration after changing `apps/backend/src/db/schemas` |
