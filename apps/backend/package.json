@@ -24,7 +24,8 @@
         "drizzle-orm": "catalog:",
         "zod": "catalog:",
         "zod-openapi": "catalog:",
-        "jose": "catalog:"
+        "jose": "catalog:",
+        "@finansiap/shared": "workspace:*"
     },
     "devDependencies": {
         "@types/bun": "catalog:",

@@ -3,8 +3,10 @@ import { z } from "zod"
 import { config } from "@/config"
 import { type AppError, toAppError } from "@/core/errors"
 import { logger } from "@/core/logger"
+import { closeRedis, initRedis } from "@/core/redis"
 import { server } from "@/core/server"
 import { closeDatabase, initDatabase } from "@/db/client"
+import { seedAssets } from "@/db/seed"
 
 export interface TestServer {
   start: () => Promise<Result<void, AppError>>
@@ -36,6 +38,12 @@ export async function createTestServer(): Promise<TestServer> {
           return err(initDbResult.error)
         }
 
+        const redisResult = await initRedis()
+        if (redisResult.isErr()) {
+          return err(redisResult.error)
+        }
+        await seedAssets()
+
         // Start server
         const serverStartResult = await server.start()
         if (serverStartResult.isErr()) {
@@ -63,6 +71,8 @@ export async function createTestServer(): Promise<TestServer> {
             error: stopServerResult.error,
           })
         }
+
+        closeRedis()
 
         // Close database
         const closeDbResult = await closeDatabase(logger)

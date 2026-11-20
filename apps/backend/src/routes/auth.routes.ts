@@ -1,237 +1,261 @@
-import { createRoute, UnauthorizedErrorResponseSchema } from "@bunkit/server"
+import { createRoute } from "@bunkit/server"
 import { z } from "zod"
+import { generateToken } from "@/auth/auth.service"
+import { InternalError } from "@/core/errors"
+import { fail, requireUserId } from "@/core/http"
+import { hitRateLimit } from "@/core/redis"
+import { adminMiddleware, authMiddleware } from "@/middlewares/auth.middleware"
 import {
-  generateToken,
-  hashPassword,
-  verifyPassword,
-} from "@/auth/auth.service"
-import { getUserRepository } from "@/db/repositories/user-repository"
-import { authMiddleware } from "@/middlewares/auth.middleware"
+  authenticate,
+  changePassword,
+  createInvite,
+  deleteInvite,
+  getUser,
+  listInvites,
+  listUsers,
+  registerUser,
+  registrationStatus,
+  toPublicUser,
+  updateProfile,
+} from "@/services/users"
 
-// Schemas
-const RegisterBodySchema = z
-  .object({
-    email: z.email().meta({ example: "john@doe.com" }),
-    password: z
-      .string()
-      .min(8, "Password must be at least 8 characters")
-      .max(128, "Password must be less than 128 characters")
-      .regex(/[a-z]/, "Password must contain at least one lowercase letter")
-      // .regex(/[A-Z]/, "Password must contain at least one uppercase letter")
-      .regex(/[0-9]/, "Password must contain at least one number")
-      // .regex(
-      //   /[^a-zA-Z0-9]/,
-      //   "Password must contain at least one special character",
-      // )
-      .describe(
-        "User password (min 12 characters, must include uppercase, lowercase, number, and special character)",
-      )
-      .meta({ example: "qwer1234" }),
-    name: z.string().optional().meta({ example: "John Doe" }),
-  })
-  .meta({
-    id: "RegisterBody",
-    title: "Register Request",
-    description: "User registration data",
-  })
+const Password = z
+  .string()
+  .min(8, "Password must be at least 8 characters")
+  .max(128, "Password must be less than 128 characters")
 
-const LoginBodySchema = z
-  .object({
-    email: z.email().meta({ example: "john@doe.com" }),
-    password: z.string().meta({ example: "qwer1234" }),
-  })
-  .meta({
-    id: "LoginBody",
-    title: "Login Request",
-    description: "User login credentials",
-  })
-
-const AuthResponseSchema = z
-  .object({
-    user: z.object({
-      id: z.string(),
-      email: z.string(),
-      name: z.string().nullable(),
-    }),
-    token: z.string(),
-  })
-  .meta({
-    id: "AuthResponse",
-    title: "Auth Response",
-    description: "Authentication response with user data and JWT token",
-  })
-
-const UserResponseSchema = z
+export const UserSchema = z
   .object({
     id: z.string(),
     email: z.string(),
     name: z.string().nullable(),
+    role: z.enum(["admin", "member"]),
+    displayCurrency: z.string(),
     createdAt: z.string(),
   })
-  .meta({
-    id: "UserResponse",
-    title: "User Response",
-    description: "User profile data",
+  .meta({ id: "User" })
+
+const AuthResponseSchema = z
+  .object({ user: UserSchema, token: z.string() })
+  .meta({ id: "AuthResponse" })
+
+function clientIp(
+  req: Request,
+  server: { requestIP(r: Request): { address: string } | null },
+): string {
+  return (
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    server.requestIP(req)?.address ||
+    "unknown"
+  )
+}
+
+createRoute("GET", "/auth/status")
+  .openapi({
+    operationId: "authStatus",
+    summary: "Registration status",
+    tags: ["Auth"],
+  })
+  .response(z.object({ hasUsers: z.boolean(), signupOpen: z.boolean() }))
+  .handler(async ({ res }) => {
+    const status = await registrationStatus()
+    if (status.isErr()) return fail(res, status.error)
+    return res.ok(status.value)
   })
 
-/**
- * POST /auth/register - Register a new user
- */
 createRoute("POST", "/auth/register")
-  .openapi({
-    operationId: "register",
-    summary: "Register new user",
-    description: "Create a new user account with email and password",
-    tags: ["Authentication"],
-  })
-  .body(RegisterBodySchema)
+  .openapi({ operationId: "register", summary: "Register", tags: ["Auth"] })
+  .body(
+    z.object({
+      email: z.email(),
+      password: Password,
+      name: z.string().max(100).optional(),
+      inviteCode: z.string().max(100).optional(),
+      displayCurrency: z.string().max(20).optional(),
+    }),
+  )
   .response(AuthResponseSchema)
-  .errors([400, 409])
-  .handler(async ({ body, res }) => {
-    const userRepo = getUserRepository()
-
-    // Check if user already exists
-    const existingUserResult = await userRepo.findByEmail(body.email)
-    if (existingUserResult.isErr()) {
-      return res.internalError("Database error")
-    }
-
-    if (existingUserResult.value) {
-      return res.conflict("Email already registered")
-    }
-
-    // Hash password
-    const passwordHash = await hashPassword(body.password)
-
-    // Create user
-    const createResult = await userRepo.create({
-      email: body.email,
-      passwordHash,
-      name: body.name,
-    })
-
-    if (createResult.isErr()) {
-      return res.internalError("Failed to create user")
-    }
-
-    const user = createResult.value
-
-    // Generate token
-    const tokenResult = await generateToken(user.id, user.email)
-    if (tokenResult.isErr()) {
-      return res.internalError("Failed to generate token")
-    }
-
-    return res.created({
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-      },
-      token: tokenResult.value,
-    })
-  })
-
-/**
- * POST /auth/login - Login user
- */
-createRoute("POST", "/auth/login")
-  .openapi({
-    operationId: "login",
-    summary: "Login user",
-    description: "Authenticate user with email and password",
-    tags: ["Authentication"],
-  })
-  .body(LoginBodySchema)
-  .response(AuthResponseSchema)
-  .errorResponses({
-    401: {
-      description: "Invalid credentials",
-      content: {
-        "application/json": {
-          schema: UnauthorizedErrorResponseSchema,
-        },
-      },
-    },
-  })
-  .handler(async ({ body, res }) => {
-    const userRepo = getUserRepository()
-
-    // Find user by email
-    const userResult = await userRepo.findByEmail(body.email)
-    if (userResult.isErr()) {
-      return res.internalError("Database error")
-    }
-
-    if (!userResult.value) {
-      return res.unauthorized("Invalid credentials")
-    }
-
-    const user = userResult.value
-
-    // Verify password
-    const isValidPassword = await verifyPassword(
-      body.password,
-      user.passwordHash,
+  .handler(async ({ req, body, res, bunServer }) => {
+    const limited = await hitRateLimit(
+      "register",
+      clientIp(req, bunServer),
+      10,
+      3600,
     )
-    if (!isValidPassword) {
-      return res.unauthorized("Invalid credentials")
-    }
-
-    // Generate token
-    const tokenResult = await generateToken(user.id, user.email)
-    if (tokenResult.isErr()) {
-      return res.internalError("Failed to generate token")
-    }
-
-    return res.ok({
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-      },
-      token: tokenResult.value,
-    })
+    if (limited.isErr()) return fail(res, limited.error)
+    const user = await registerUser(body)
+    if (user.isErr()) return fail(res, user.error)
+    const token = await generateToken(user.value.id, user.value.email)
+    if (token.isErr())
+      return fail(res, new InternalError("Failed to issue token"))
+    return res.created({ user: toPublicUser(user.value), token: token.value })
   })
 
-/**
- * GET /auth/me - Get current user
- */
+createRoute("POST", "/auth/login")
+  .openapi({ operationId: "login", summary: "Login", tags: ["Auth"] })
+  .body(z.object({ email: z.email(), password: z.string().max(128) }))
+  .response(AuthResponseSchema)
+  .handler(async ({ req, body, res, bunServer }) => {
+    const limited = await hitRateLimit(
+      "login",
+      `${clientIp(req, bunServer)}:${body.email.toLowerCase()}`,
+      10,
+      60,
+    )
+    if (limited.isErr()) return fail(res, limited.error)
+    const user = await authenticate(body.email, body.password)
+    if (user.isErr()) return fail(res, user.error)
+    const token = await generateToken(user.value.id, user.value.email)
+    if (token.isErr())
+      return fail(res, new InternalError("Failed to issue token"))
+    return res.ok({ user: toPublicUser(user.value), token: token.value })
+  })
+
 createRoute("GET", "/auth/me")
+  .openapi({ operationId: "me", summary: "Current user", tags: ["Auth"] })
+  .security()
+  .middlewares(authMiddleware())
+  .response(UserSchema)
+  .handler(async ({ ctx, res }) => {
+    const user = await getUser(requireUserId(ctx))
+    if (user.isErr()) return fail(res, user.error)
+    return res.ok(toPublicUser(user.value))
+  })
+
+createRoute("PATCH", "/auth/me")
   .openapi({
-    operationId: "getCurrentUser",
-    summary: "Get current user",
-    description: "Get the authenticated user's profile (requires Bearer token)",
-    tags: ["Authentication"],
+    operationId: "updateMe",
+    summary: "Update profile",
+    tags: ["Auth"],
   })
   .security()
   .middlewares(authMiddleware())
-  .response(UserResponseSchema)
-  .errorResponses({
-    401: {
-      description: "Unauthorized - Invalid or missing token hahah",
-    },
+  .body(
+    z.object({
+      name: z.string().max(100).nullish(),
+      displayCurrency: z.string().max(20).optional(),
+    }),
+  )
+  .response(UserSchema)
+  .handler(async ({ ctx, body, res }) => {
+    const user = await updateProfile(requireUserId(ctx), body)
+    if (user.isErr()) return fail(res, user.error)
+    return res.ok(toPublicUser(user.value))
   })
-  .handler(async ({ ctx, res }) => {
-    const userRepo = getUserRepository()
 
-    // biome-ignore lint/style/noNonNullAssertion: authMiddleware ensures this is set
-    const userId = ctx.userId!
+createRoute("POST", "/auth/password")
+  .openapi({
+    operationId: "changePassword",
+    summary: "Change password",
+    tags: ["Auth"],
+  })
+  .security()
+  .middlewares(authMiddleware())
+  .body(z.object({ current: z.string().max(128), next: Password }))
+  .response(z.object({ ok: z.boolean() }))
+  .handler(async ({ ctx, body, res }) => {
+    const result = await changePassword(
+      requireUserId(ctx),
+      body.current,
+      body.next,
+    )
+    if (result.isErr()) return fail(res, result.error)
+    return res.ok({ ok: true })
+  })
 
-    const userResult = await userRepo.findById(userId)
-    if (userResult.isErr()) {
-      return res.internalError("Database error")
-    }
+// ---------------------------------------------------------------------------
+// Admin
+// ---------------------------------------------------------------------------
 
-    if (!userResult.value) {
-      return res.notFound("User not found")
-    }
+const InviteSchema = z
+  .object({
+    id: z.string(),
+    code: z.string(),
+    note: z.string().nullable(),
+    expiresAt: z.string(),
+    usedAt: z.string().nullable(),
+    usedByEmail: z.string().nullable(),
+    createdAt: z.string(),
+  })
+  .meta({ id: "Invite" })
 
-    const user = userResult.value
-    return res.ok({
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      createdAt: user.createdAt.toISOString(),
+createRoute("GET", "/api/admin/invites")
+  .openapi({
+    operationId: "listInvites",
+    summary: "List invites",
+    tags: ["Admin"],
+  })
+  .security()
+  .middlewares(authMiddleware(), adminMiddleware())
+  .response(z.array(InviteSchema))
+  .handler(async ({ res }) => {
+    const list = await listInvites()
+    if (list.isErr()) return fail(res, list.error)
+    return res.ok(
+      list.value.map((i) => ({
+        id: i.id,
+        code: i.code,
+        note: i.note,
+        expiresAt: i.expiresAt.toISOString(),
+        usedAt: i.usedAt?.toISOString() ?? null,
+        usedByEmail: i.usedByEmail,
+        createdAt: i.createdAt.toISOString(),
+      })),
+    )
+  })
+
+createRoute("POST", "/api/admin/invites")
+  .openapi({
+    operationId: "createInvite",
+    summary: "Create invite",
+    tags: ["Admin"],
+  })
+  .security()
+  .middlewares(authMiddleware(), adminMiddleware())
+  .body(
+    z.object({
+      note: z.string().max(200).optional(),
+      days: z.number().int().min(1).max(90).optional(),
+    }),
+  )
+  .response(InviteSchema)
+  .handler(async ({ ctx, body, res }) => {
+    const invite = await createInvite(requireUserId(ctx), body)
+    if (invite.isErr()) return fail(res, invite.error)
+    const i = invite.value
+    return res.created({
+      id: i.id,
+      code: i.code,
+      note: i.note,
+      expiresAt: i.expiresAt.toISOString(),
+      usedAt: null,
+      usedByEmail: null,
+      createdAt: i.createdAt.toISOString(),
     })
+  })
+
+createRoute("DELETE", "/api/admin/invites/:id")
+  .openapi({
+    operationId: "deleteInvite",
+    summary: "Delete invite",
+    tags: ["Admin"],
+  })
+  .security()
+  .middlewares(authMiddleware(), adminMiddleware())
+  .response(z.object({ ok: z.boolean() }))
+  .handler(async ({ params, res }) => {
+    const result = await deleteInvite(params.id)
+    if (result.isErr()) return fail(res, result.error)
+    return res.ok({ ok: true })
+  })
+
+createRoute("GET", "/api/admin/users")
+  .openapi({ operationId: "listUsers", summary: "List users", tags: ["Admin"] })
+  .security()
+  .middlewares(authMiddleware(), adminMiddleware())
+  .response(z.array(UserSchema))
+  .handler(async ({ res }) => {
+    const list = await listUsers()
+    if (list.isErr()) return fail(res, list.error)
+    return res.ok(list.value)
   })

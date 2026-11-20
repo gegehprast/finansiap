@@ -1,13 +1,13 @@
 // HTTP routes
-import "@/routes/home.routes"
-import "@/routes/static.routes"
 import "@/routes/health.routes"
 import "@/routes/docs.routes"
 import "@/routes/auth.routes"
-import "@/routes/todos.routes"
+import "@/routes/wallets.routes"
+import "@/routes/transactions.routes"
+import "@/routes/receipts.routes"
 
-// WebSocket routes
-import "@/routes/chat.websocket"
+// WebSocket
+import "@/routes/events.websocket"
 
-// Redirect route
-import "@/routes/redirect.routes"
+// SPA + static files (catch-all, keep last)
+import "@/routes/static.routes"

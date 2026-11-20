@@ -8,16 +8,11 @@ export const server = createServer({
   maxRequestBodySize: config.HTTP_MAX_REQUEST_BODY_SIZE,
   globalMiddlewares: [loggingMiddleware()],
   openapi: {
-    title: "BunKit API",
+    title: "Finansiap API",
     version: "1.0.0",
-    description: "Production-ready HTTP API built with BunKit",
+    description: "Multi-user finance tracker with local receipt inference",
     securitySchemes: {
       bearerAuth: SecuritySchemes.bearerAuth(),
-      basicAuth: SecuritySchemes.basicAuth(), // Example only, not used
-      cookieAuth: SecuritySchemes.apiKeyCookie(
-        "access_token",
-        "HTTP-only cookie authentication",
-      ), // Example only, not used
     },
     servers: [
       {

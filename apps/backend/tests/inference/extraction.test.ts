@@ -1,0 +1,97 @@
+import { describe, expect, test } from "bun:test"
+import { normalizeName } from "@/services/counterparties"
+import {
+  ExtractionSchema,
+  totalsMismatch,
+} from "@/services/inference/extraction"
+import { advance } from "@/services/recurring"
+
+function extraction(partial: Record<string, unknown>) {
+  return ExtractionSchema.parse({ docType: "receipt", ...partial })
+}
+
+describe("ExtractionSchema coercion", () => {
+  test("reads thousands-dot and decimal-comma strings", () => {
+    const x = extraction({
+      total: "35.000",
+      tax: "1.250.000",
+      tip: "12,50",
+      subtotal: "1,234.56",
+    })
+    expect(x.total).toBe(35000)
+    expect(x.tax).toBe(1250000)
+    expect(x.tip).toBe(12.5)
+    expect(x.subtotal).toBe(1234.56)
+  })
+
+  test("defaults missing fields and bad values", () => {
+    const x = extraction({
+      docType: "banana",
+      items: "nope",
+      confidenceTotal: 85,
+    })
+    expect(x.docType).toBe("unknown")
+    expect(x.items).toEqual([])
+    expect(x.merchant).toBeNull()
+    expect(x.confidenceTotal).toBe(0.85)
+  })
+
+  test("card last4 from masked number", () => {
+    expect(extraction({ cardLast4: "**** **** **** 4421" }).cardLast4).toBe(
+      "4421",
+    )
+    expect(extraction({ cardLast4: "12" }).cardLast4).toBeNull()
+  })
+})
+
+describe("totalsMismatch", () => {
+  const items = [
+    { name: "a", quantity: 1, unitPrice: 24000, total: 24000 },
+    { name: "b", quantity: 2, unitPrice: 18000, total: 36000 },
+  ]
+  test("accepts items + tax = total", () => {
+    expect(
+      totalsMismatch(extraction({ items, tax: 6000, total: 66000 })),
+    ).toBeNull()
+  })
+  test("accepts tax-inclusive totals", () => {
+    expect(totalsMismatch(extraction({ items, total: 60000 }))).toBeNull()
+  })
+  test("flags a misread total", () => {
+    expect(totalsMismatch(extraction({ items, total: 96000 }))).toEqual({
+      expected: 60000,
+      got: 96000,
+    })
+  })
+  test("no items means nothing to check", () => {
+    expect(totalsMismatch(extraction({ total: 1 }))).toBeNull()
+  })
+})
+
+describe("recurring advance", () => {
+  test("clamps month ends", () => {
+    expect(
+      advance(new Date("2026-01-31T00:00:00Z"), "monthly", 1)
+        .toISOString()
+        .slice(0, 10),
+    ).toBe("2026-02-28")
+    expect(
+      advance(new Date("2028-02-29T00:00:00Z"), "yearly", 1)
+        .toISOString()
+        .slice(0, 10),
+    ).toBe("2029-02-28")
+    expect(
+      advance(new Date("2026-01-01T00:00:00Z"), "weekly", 2)
+        .toISOString()
+        .slice(0, 10),
+    ).toBe("2026-01-15")
+  })
+})
+
+describe("normalizeName", () => {
+  test("strips noise for merchant matching", () => {
+    expect(normalizeName("GRAB*FOOD #123")).toBe("grabfood")
+    expect(normalizeName("PT Indomaret Tbk")).toBe("indomaret")
+    expect(normalizeName("Café Olé")).toBe("cafeole")
+  })
+})

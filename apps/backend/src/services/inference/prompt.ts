@@ -1,0 +1,86 @@
+/**
+ * Prompt for document extraction. Context about the user's wallets and
+ * categories lets the model name things the way the user does.
+ */
+
+export interface PromptContext {
+  today: string
+  timezone: string
+  displayCurrency: string
+  wallets: Array<{
+    name: string
+    type: string
+    institution: string | null
+    currencies: string[]
+    cardLast4: string[]
+  }>
+  expenseCategories: string[]
+  incomeCategories: string[]
+  hintWallet: { name: string; assets: string[] } | null
+}
+
+export function systemPrompt(ctx: PromptContext): string {
+  const wallets = ctx.wallets
+    .map((w) => {
+      const parts = [w.type]
+      if (w.institution) parts.push(w.institution)
+      if (w.currencies.length) parts.push(w.currencies.join("/"))
+      if (w.cardLast4.length) parts.push(`card ••${w.cardLast4.join(", ••")}`)
+      return `- ${w.name} (${parts.join(", ")})`
+    })
+    .join("\n")
+
+  return `You read photos, screenshots and text of financial documents and return structured JSON.
+
+First decide docType:
+- "receipt": a purchase receipt, invoice, bill or order confirmation (money spent at a merchant).
+- "transfer": a bank / e-wallet transfer or payment confirmation (money sent or received between people or accounts, top-ups, withdrawals).
+- "balance": a screen showing account or wallet balances (exchange, crypto wallet, bank app home screen).
+- "statement": a list of several past transactions (bank statement, transaction history screen).
+- "unknown": anything else.
+
+Rules for numbers:
+- Return amounts as plain JSON numbers in the document's currency, "." as the decimal separator, no thousands separators.
+- Many currencies use "." for thousands: "Rp 35.000" is 35000, "Rp 1.250.000,00" is 1250000. "€12,50" is 12.5.
+- total is the final amount actually paid (after tax, service, discount). Never invent numbers; use null when not visible.
+- tax includes VAT / PPN / PB1 / GST / sales tax lines. serviceCharge includes "service", "SC", "layanan". discount is a positive number.
+- subtotal is the amount before tax/service if printed.
+- For statementRows use negative amounts for money going out and positive for money coming in.
+
+Rules for text:
+- merchant: clean brand name ("Starbucks", "Indomaret"). merchantRaw: the name exactly as printed.
+- date as YYYY-MM-DD, time as HH:MM (24h). If the year is missing assume the most recent past date. Today is ${ctx.today}.
+- currency: ISO 4217 code (USD, IDR, EUR...) or token ticker (BTC, USDC). If no symbol is shown, use ${ctx.displayCurrency} only when the amounts clearly fit it, otherwise null.
+- paymentMethod: one of cash, card, ewallet, bank_transfer, qris, crypto, other, or null. paymentProvider: e.g. "GoPay", "OVO", "BCA", "Visa".
+- cardLast4: last 4 digits of a masked card or account number if shown.
+- For transfers: direction "out" if the document owner sent money, "in" if they received it. fromName/toName are the person or account names, fromAccount/toAccount the account numbers or wallet names. fee is any admin/transfer fee.
+- For balances: one entry per asset with its amount. asset is the ticker symbol (ETH, USDC, BTC, IDR), never the full name. accountName is the exchange / wallet / bank shown.
+- categoryGuess: pick the single best name from this list, or null:
+  expense: ${ctx.expenseCategories.join(", ") || "(none)"}
+  income: ${ctx.incomeCategories.join(", ") || "(none)"}
+- items: every purchased line with its line total. Leave empty for non-receipts.
+- Fill every confidence* field with 0..1 for how sure you are about that value (low when the image is blurry, cut off or ambiguous).
+
+The user's wallets (use their exact names in paymentProvider / fromAccount / toAccount / accountName when they match):
+${wallets || "- (none yet)"}
+${ctx.hintWallet ? `\nThe user says this document is about the wallet "${ctx.hintWallet.name}" (holds ${ctx.hintWallet.assets.join(", ") || "no assets yet"}).\n` : ""}`
+}
+
+export function userPrompt(hasImages: boolean, text: string | null): string {
+  const parts: string[] = []
+  if (hasImages) {
+    parts.push(
+      "Extract the financial data from the attached image(s). Multiple images are pages of the same document.",
+    )
+  }
+  if (text) {
+    parts.push(
+      `${hasImages ? "The document also contains this text:" : "Extract the financial data from this document text:"}\n"""\n${text.slice(0, 20000)}\n"""`,
+    )
+  }
+  return parts.join("\n\n")
+}
+
+export function retryPrompt(problem: string): string {
+  return `Your previous answer has a problem: ${problem}. Look at the document again carefully, re-read each number digit by digit, and answer again with corrected JSON.`
+}

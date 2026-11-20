@@ -1,0 +1,251 @@
+import { and, eq, inArray } from "drizzle-orm"
+import { logger } from "@/core/logger"
+import { blockingRedis, REDIS_KEYS } from "@/core/redis"
+import { getDatabase } from "@/db/client"
+import { receipts } from "@/db/schemas"
+import { publishToUser } from "@/services/events"
+import {
+  EXTRACTION_JSON_SCHEMA,
+  type Extraction,
+  ExtractionSchema,
+  totalsMismatch,
+} from "@/services/inference/extraction"
+import { type ChatMessage, chatJson } from "@/services/inference/ollama"
+import {
+  retryPrompt,
+  systemPrompt,
+  userPrompt,
+} from "@/services/inference/prompt"
+import {
+  loadResolveContext,
+  resolveDraft,
+  toPromptContext,
+} from "@/services/inference/resolve"
+import { enqueue, type ReceiptJob } from "@/services/receipts"
+import { readFileBase64 } from "@/services/storage"
+
+/**
+ * Inference worker. Runs in-process, one job at a time (the GPU is the
+ * bottleneck), pulling from a Redis list so queued scans survive restarts.
+ */
+
+const MAX_ATTEMPTS = 3
+let running = false
+let stopped: Promise<void> | null = null
+
+export function startInferenceWorker(): void {
+  if (running) return
+  running = true
+  stopped = loop()
+}
+
+export async function stopInferenceWorker(): Promise<void> {
+  running = false
+  await stopped
+}
+
+async function loop(): Promise<void> {
+  await recoverStuckJobs()
+  logger.info("🧠 Inference worker started")
+  while (running) {
+    let job: ReceiptJob | null = null
+    try {
+      const popped = await blockingRedis().brpop(REDIS_KEYS.inferenceQueue, 2)
+      if (!popped) continue
+      job = JSON.parse(popped[1]) as ReceiptJob
+    } catch (error) {
+      if (!running) break
+      logger.warn("Queue read failed", { error: String(error) })
+      await Bun.sleep(2000)
+      continue
+    }
+    try {
+      await processJob(job)
+    } catch (error) {
+      logger.error("Inference job crashed", {
+        receiptId: job.receiptId,
+        error: String(error),
+      })
+      await markFailed(
+        job.receiptId,
+        "Unexpected error while reading this scan",
+      )
+    }
+  }
+  logger.info("Inference worker stopped")
+}
+
+/** Jobs that were processing when the server died go back on the queue. */
+async function recoverStuckJobs(): Promise<void> {
+  const db = getDatabase()
+  if (db.isErr()) return
+  try {
+    const stuck = await db.value
+      .update(receipts)
+      .set({ status: "queued" })
+      .where(inArray(receipts.status, ["processing"]))
+      .returning({ id: receipts.id })
+    const queued = await db.value
+      .select({ id: receipts.id })
+      .from(receipts)
+      .where(eq(receipts.status, "queued"))
+    // Re-enqueue everything queued; duplicates are skipped in processJob.
+    const ids = new Set([...stuck.map((s) => s.id), ...queued.map((q) => q.id)])
+    for (const id of ids) await enqueue({ receiptId: id, timezone: null })
+    if (ids.size > 0) logger.info(`Re-queued ${ids.size} scan(s)`)
+  } catch (error) {
+    logger.warn("Could not recover stuck jobs", { error: String(error) })
+  }
+}
+
+async function markFailed(receiptId: string, message: string): Promise<void> {
+  const db = getDatabase()
+  if (db.isErr()) return
+  const [row] = await db.value
+    .update(receipts)
+    .set({ status: "failed", error: message, updatedAt: new Date() })
+    .where(eq(receipts.id, receiptId))
+    .returning({ userId: receipts.userId })
+  if (row) {
+    publishToUser(row.userId, {
+      type: "receipt",
+      receiptId,
+      status: "failed",
+      error: message,
+    })
+    publishToUser(row.userId, { type: "changed", scopes: ["receipts"] })
+  }
+}
+
+async function processJob(job: ReceiptJob): Promise<void> {
+  const dbResult = getDatabase()
+  if (dbResult.isErr()) throw dbResult.error
+  const db = dbResult.value
+
+  // Claim the job atomically (skip if another worker / duplicate enqueue got it).
+  const [receipt] = await db
+    .update(receipts)
+    .set({ status: "processing", updatedAt: new Date() })
+    .where(and(eq(receipts.id, job.receiptId), eq(receipts.status, "queued")))
+    .returning()
+  if (!receipt) return
+  if (receipt.attempts >= MAX_ATTEMPTS) {
+    await markFailed(receipt.id, "Gave up after several attempts")
+    return
+  }
+
+  publishToUser(receipt.userId, {
+    type: "receipt",
+    receiptId: receipt.id,
+    status: "processing",
+  })
+  const started = Date.now()
+
+  const images: string[] = []
+  for (const path of receipt.imagePaths) {
+    const b64 = await readFileBase64(path)
+    if (b64) images.push(b64)
+  }
+  if (images.length === 0 && !receipt.textContent) {
+    await markFailed(receipt.id, "The uploaded file is missing")
+    return
+  }
+
+  const ctx = await loadResolveContext(db, receipt.userId, {
+    timezone: job.timezone,
+    hintWalletId: receipt.hintWalletId,
+  })
+  const messages: ChatMessage[] = [
+    { role: "system", content: systemPrompt(toPromptContext(ctx)) },
+    {
+      role: "user",
+      content: userPrompt(images.length > 0, receipt.textContent),
+      ...(images.length > 0 ? { images } : {}),
+    },
+  ]
+
+  let extraction: Extraction | null = null
+  let model: string | null = null
+  let lastError = ""
+  // One normal attempt + one self-correction attempt on bad JSON / bad totals.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const reply = await chatJson({ messages, schema: EXTRACTION_JSON_SCHEMA })
+    if (reply.isErr()) {
+      lastError = reply.error.message
+      if (!reply.error.retryable) break
+      continue
+    }
+    model = reply.value.model
+    let json: unknown
+    try {
+      json = JSON.parse(reply.value.content)
+    } catch {
+      lastError = "The model returned invalid JSON"
+      messages.push({ role: "assistant", content: reply.value.content })
+      messages.push({
+        role: "user",
+        content: retryPrompt("it is not valid JSON"),
+      })
+      continue
+    }
+    const parsed = ExtractionSchema.safeParse(json)
+    if (!parsed.success) {
+      lastError = "The model's answer didn't match the expected format"
+      continue
+    }
+    const candidate = parsed.data
+    const mismatch = totalsMismatch(candidate)
+    if (mismatch && attempt === 0 && candidate.docType === "receipt") {
+      extraction = candidate // keep as fallback
+      messages.push({ role: "assistant", content: reply.value.content })
+      messages.push({
+        role: "user",
+        content: retryPrompt(
+          `the line items add up to ${mismatch.expected} but you said the total is ${mismatch.got}`,
+        ),
+      })
+      continue
+    }
+    extraction = candidate
+    break
+  }
+
+  const attempts = receipt.attempts + 1
+  if (!extraction) {
+    await db
+      .update(receipts)
+      .set({ attempts, updatedAt: new Date() })
+      .where(eq(receipts.id, receipt.id))
+    await markFailed(receipt.id, lastError || "Couldn't read this scan")
+    return
+  }
+
+  const draft = await resolveDraft(db, ctx, extraction)
+  await db
+    .update(receipts)
+    .set({
+      status: "ready",
+      docType: extraction.docType,
+      extraction,
+      draft,
+      model,
+      error: null,
+      attempts,
+      durationMs: Date.now() - started,
+      updatedAt: new Date(),
+    })
+    .where(eq(receipts.id, receipt.id))
+
+  logger.info("Scan ready", {
+    receiptId: receipt.id,
+    docType: extraction.docType,
+    ms: Date.now() - started,
+  })
+  publishToUser(receipt.userId, {
+    type: "receipt",
+    receiptId: receipt.id,
+    status: "ready",
+    docType: extraction.docType,
+  })
+  publishToUser(receipt.userId, { type: "changed", scopes: ["receipts"] })
+}

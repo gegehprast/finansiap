@@ -2,60 +2,72 @@ import z from "zod"
 import "@/types"
 import { config } from "@/config"
 import { logger } from "@/core/logger"
+import { closeRedis, initRedis } from "@/core/redis"
 import { shutdownManager } from "@/core/shutdown-manager"
+import { seedAssets } from "@/db/seed"
+import { startPriceRefresher, stopPriceRefresher } from "@/services/prices"
+import { startScheduler, stopScheduler } from "@/services/recurring"
+import {
+  startInferenceWorker,
+  stopInferenceWorker,
+} from "@/workers/inference-worker"
 import { server } from "./core/server"
 import { closeDatabase, initDatabase } from "./db/client"
 
 // Clear z.globalRegistry to avoid duplicate schema IDs on hot reload
-// There must be a better way to handle this.
 z.globalRegistry.clear()
 
 async function main() {
-  logger.info("🚀 Starting BunKit Backend...")
+  logger.info("🚀 Starting Finansiap...")
   logger.debug("Environment configuration", {
     nodeEnv: config.NODE_ENV,
     port: config.PORT,
     host: config.HOST,
-    logLevel: config.LOG_LEVEL,
+    ollama: config.OLLAMA_URL,
+    model: config.OLLAMA_MODEL,
   })
 
   await import("@/routes")
 
   try {
-    // Setup graceful shutdown handlers
     shutdownManager.setupSignalHandlers()
     shutdownManager.setupErrorHandlers()
 
-    // Register cleanup handlers
     shutdownManager.onShutdown("main-cleanup", async () => {
+      stopScheduler()
+      stopPriceRefresher()
+      await stopInferenceWorker()
+
       logger.info("Stopping server...")
       const stopServerResult = await server.stop()
       if (stopServerResult.isErr()) {
-        logger.error("Error stopping server", {
-          error: stopServerResult.error,
-        })
+        logger.error("Error stopping server", { error: stopServerResult.error })
       }
 
-      logger.debug("Closing database connection...")
+      closeRedis()
       const closeDbResult = await closeDatabase(logger)
       if (closeDbResult.isErr()) {
         logger.error("Error closing database", { error: closeDbResult.error })
       }
     })
 
-    // Initialize database connection
     const initDbResult = await initDatabase(logger)
-    if (initDbResult.isErr()) {
-      throw initDbResult.error
-    }
+    if (initDbResult.isErr()) throw initDbResult.error
 
-    // Start the server
+    const redisResult = await initRedis()
+    if (redisResult.isErr()) throw redisResult.error
+
+    const seeded = await seedAssets()
+    if (seeded.isErr()) throw seeded.error
+
     const serverStartResult = await server.start()
-    if (serverStartResult.isErr()) {
-      throw serverStartResult.error
-    }
+    if (serverStartResult.isErr()) throw serverStartResult.error
 
-    logger.info(`✅ App ready at http://${config.HOST}:${config.PORT}`)
+    startInferenceWorker()
+    startPriceRefresher()
+    startScheduler()
+
+    logger.info(`✅ Finansiap ready at http://${config.HOST}:${config.PORT}`)
   } catch (error) {
     logger.error("Failed to start application", { error })
     await shutdownManager.shutdown("ERROR")

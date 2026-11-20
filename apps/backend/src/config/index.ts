@@ -8,8 +8,8 @@ const DEFAULT_JWT_REFRESH_SECRET =
 
 const configSchema = z.object({
   // Application
-  APP_NAME: z.string().default("Bunkit"),
-  APP_URL: z.string().default("https://bunkit.dev"),
+  APP_NAME: z.string().default("Finansiap"),
+  APP_URL: z.string().default("http://localhost:3001"),
   VERSION: z.string(),
 
   // Server
@@ -20,7 +20,7 @@ const configSchema = z.object({
   HOST: z.string().default("0.0.0.0"),
 
   // HTTP Server
-  HTTP_MAX_REQUEST_BODY_SIZE: z.coerce.number().default(10485760), // 10MB in bytes
+  HTTP_MAX_REQUEST_BODY_SIZE: z.coerce.number().default(20 * 1024 * 1024), // 20MB (receipt uploads)
 
   // CORS
   CORS_ORIGIN: z
@@ -30,7 +30,37 @@ const configSchema = z.object({
     ),
 
   // Database
-  DATABASE_URL: z.string().default("postgresql://localhost:5432/bunkit_test"),
+  DATABASE_URL: z.string().default("postgresql://localhost:5432/finansiap"),
+
+  // Redis
+  REDIS_URL: z.string().default("redis://127.0.0.1:6379"),
+
+  // Registration: the first user can always register (and becomes admin).
+  // Everyone else needs an invite unless this is true.
+  ALLOW_SIGNUP: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+
+  // Local inference (Ollama)
+  OLLAMA_URL: z.string().default("http://127.0.0.1:11434"),
+  OLLAMA_MODEL: z.string().default("qwen3-vl:8b-instruct"),
+  OLLAMA_KEEP_ALIVE: z.string().default("5m"),
+  OLLAMA_TIMEOUT_MS: z.coerce.number().default(180000),
+
+  // File storage for receipts
+  UPLOAD_DIR: z.string().default("./.data/uploads"),
+  MAX_UPLOAD_BYTES: z.coerce.number().default(15 * 1024 * 1024),
+
+  // Built frontend served by the backend in production (SPA fallback)
+  FRONTEND_DIST: z.string().default("../frontend/dist"),
+
+  // Exchange rates
+  FX_REFRESH_MINUTES: z.coerce.number().default(60),
+  FX_DISABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
 
   // JWT
   JWT_SECRET: z.string().min(32).default(DEFAULT_JWT_SECRET),

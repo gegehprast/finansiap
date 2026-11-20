@@ -1,0 +1,571 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { sql } from "drizzle-orm"
+import { redis } from "@/core/redis"
+import { getDatabase } from "@/db/client"
+import { seedAssets } from "@/db/seed"
+import { runDueRules } from "@/services/recurring"
+import { createTestServer, type TestServer } from "../test-server"
+
+/**
+ * End-to-end ledger behaviour over HTTP: registration rules, wallets,
+ * every transaction kind, access control between users, reports.
+ * Runs against the test database, which is wiped first.
+ */
+
+// biome-ignore lint/suspicious/noExplicitAny: response bodies are checked field by field
+type J = any
+
+let server: TestServer
+let BASE = ""
+
+async function api(
+  token: string | null,
+  method: string,
+  path: string,
+  body?: unknown,
+) {
+  const res = await fetch(BASE + path, {
+    method,
+    headers: {
+      ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  })
+  const text = await res.text()
+  let data: J = text
+  try {
+    data = JSON.parse(text)
+  } catch {}
+  return { status: res.status, data }
+}
+
+async function wipe() {
+  const db = getDatabase()
+  if (db.isErr()) throw db.error
+  await db.value.execute(sql`TRUNCATE users, wallets, receipts, assets CASCADE`)
+  await redis().send("FLUSHDB", [])
+  await seedAssets()
+}
+
+let admin = ""
+let member = ""
+let bca: J
+let gopay: J
+let ledger: J
+let foodId = ""
+
+beforeAll(async () => {
+  server = await createTestServer()
+  const started = await server.start()
+  if (started.isErr()) throw started.error
+  BASE = server.getBaseUrl()
+  await wipe()
+})
+
+afterAll(async () => {
+  await server.stop()
+})
+
+describe("registration", () => {
+  test("first user becomes admin without an invite", async () => {
+    const status = await api(null, "GET", "/auth/status")
+    expect(status.data).toEqual({ hasUsers: false, signupOpen: true })
+    const res = await api(null, "POST", "/auth/register", {
+      email: "Owner@Example.com",
+      password: "password123",
+      displayCurrency: "IDR",
+    })
+    expect(res.status).toBe(201)
+    expect(res.data.user.role).toBe("admin")
+    expect(res.data.user.email).toBe("owner@example.com")
+    expect(res.data.user.displayCurrency).toBe("IDR")
+    admin = res.data.token
+  })
+
+  test("later users need an invite", async () => {
+    const denied = await api(null, "POST", "/auth/register", {
+      email: "member@example.com",
+      password: "password123",
+    })
+    expect(denied.status).toBe(403)
+
+    const invite = await api(admin, "POST", "/api/admin/invites", {
+      note: "test",
+    })
+    expect(invite.status).toBe(201)
+    const ok = await api(null, "POST", "/auth/register", {
+      email: "member@example.com",
+      password: "password123",
+      inviteCode: invite.data.code,
+    })
+    expect(ok.status).toBe(201)
+    expect(ok.data.user.role).toBe("member")
+    member = ok.data.token
+
+    const reused = await api(null, "POST", "/auth/register", {
+      email: "third@example.com",
+      password: "password123",
+      inviteCode: invite.data.code,
+    })
+    expect(reused.status).toBe(403)
+  })
+
+  test("duplicate email is rejected", async () => {
+    const invite = await api(admin, "POST", "/api/admin/invites", {})
+    const res = await api(null, "POST", "/auth/register", {
+      email: "member@example.com",
+      password: "password123",
+      inviteCode: invite.data.code,
+    })
+    expect(res.status).toBe(409)
+  })
+
+  test("login works and wrong password is 401", async () => {
+    expect(
+      (
+        await api(null, "POST", "/auth/login", {
+          email: "owner@example.com",
+          password: "password123",
+        })
+      ).status,
+    ).toBe(200)
+    expect(
+      (
+        await api(null, "POST", "/auth/login", {
+          email: "owner@example.com",
+          password: "nope-nope",
+        })
+      ).status,
+    ).toBe(401)
+  })
+
+  test("admin routes are admin-only", async () => {
+    expect((await api(member, "GET", "/api/admin/users")).status).toBe(403)
+    expect((await api(admin, "GET", "/api/admin/users")).data).toHaveLength(2)
+  })
+
+  test("new users get default categories", async () => {
+    const cats = await api(admin, "GET", "/api/categories")
+    expect(cats.data.length).toBeGreaterThan(10)
+    foodId = cats.data.find((c: J) => c.name === "Food & Drink").id
+  })
+})
+
+describe("wallets and transactions", () => {
+  test("create wallets with opening balances", async () => {
+    bca = (
+      await api(admin, "POST", "/api/wallets", {
+        name: "BCA",
+        type: "bank",
+        cardLast4: ["4421"],
+        holdings: [{ assetCode: "IDR", openingBalance: "1000000" }],
+      })
+    ).data
+    gopay = (
+      await api(admin, "POST", "/api/wallets", {
+        name: "GoPay",
+        type: "ewallet",
+        holdings: [{ assetCode: "IDR" }],
+      })
+    ).data
+    ledger = (
+      await api(admin, "POST", "/api/wallets", {
+        name: "Ledger",
+        type: "crypto",
+        network: "ethereum",
+        holdings: [
+          { assetCode: "ETH", openingBalance: "1.000000000000000001" },
+          { assetCode: "USDC", openingBalance: "500" },
+        ],
+      })
+    ).data
+    expect(bca.accounts[0].balance).toBe("1000000")
+    expect(gopay.accounts[0].balance).toBe("0")
+    const eth = ledger.accounts.find((a: J) => a.assetCode === "ETH")
+    expect(eth.balance).toBe("1.000000000000000001")
+  })
+
+  test("unknown asset is a validation error", async () => {
+    const res = await api(admin, "POST", "/api/wallets", {
+      name: "X",
+      type: "crypto",
+      holdings: [{ assetCode: "NOPE" }],
+    })
+    expect(res.status).toBe(400)
+  })
+
+  test("expense, transfer with fee, exchange", async () => {
+    const expense = await api(admin, "POST", "/api/transactions", {
+      kind: "expense",
+      accountId: bca.accounts[0].id,
+      amount: "25000",
+      counterparty: "Kopi Kenangan",
+      categoryId: foodId,
+    })
+    expect(expense.status).toBe(201)
+    expect(expense.data.legs).toHaveLength(1)
+    expect(expense.data.legs[0].amount).toBe("-25000")
+    expect(expense.data.counterparty.name).toBe("Kopi Kenangan")
+
+    const transfer = await api(admin, "POST", "/api/transactions", {
+      kind: "transfer",
+      accountId: bca.accounts[0].id,
+      toAccountId: gopay.accounts[0].id,
+      amount: "100000",
+      fee: "2500",
+    })
+    expect(transfer.status).toBe(201)
+    const legs = transfer.data.legs.map((l: J) => [
+      l.walletName,
+      l.amount,
+      l.isFee,
+    ])
+    expect(legs).toContainEqual(["BCA", "-100000", false])
+    expect(legs).toContainEqual(["GoPay", "100000", false])
+    expect(legs).toContainEqual(["BCA", "-2500", true])
+
+    const usdc = ledger.accounts.find((a: J) => a.assetCode === "USDC")
+    const eth = ledger.accounts.find((a: J) => a.assetCode === "ETH")
+    const exchange = await api(admin, "POST", "/api/transactions", {
+      kind: "exchange",
+      accountId: usdc.id,
+      amount: "100",
+      toAccountId: eth.id,
+      toAmount: "0.03",
+    })
+    expect(exchange.status).toBe(201)
+
+    const wallets = (await api(admin, "GET", "/api/wallets")).data
+    const balance = (name: string, code: string) =>
+      wallets
+        .find((w: J) => w.name === name)
+        .accounts.find((a: J) => a.assetCode === code).balance
+    expect(balance("BCA", "IDR")).toBe("872500")
+    expect(balance("GoPay", "IDR")).toBe("100000")
+    expect(balance("Ledger", "USDC")).toBe("400")
+    expect(balance("Ledger", "ETH")).toBe("1.030000000000000001")
+  })
+
+  test("validation: same account, cross-asset without toAmount, zero amount", async () => {
+    const same = await api(admin, "POST", "/api/transactions", {
+      kind: "transfer",
+      accountId: bca.accounts[0].id,
+      toAccountId: bca.accounts[0].id,
+      amount: "1",
+    })
+    expect(same.status).toBe(400)
+    const cross = await api(admin, "POST", "/api/transactions", {
+      kind: "transfer",
+      accountId: bca.accounts[0].id,
+      toAccountId: ledger.accounts[0].id,
+      amount: "1",
+    })
+    expect(cross.status).toBe(400)
+    const zero = await api(admin, "POST", "/api/transactions", {
+      kind: "expense",
+      accountId: bca.accounts[0].id,
+      amount: "0",
+    })
+    expect(zero.status).toBe(400)
+  })
+
+  test("soft delete removes from balance; restore brings it back", async () => {
+    const tx = (
+      await api(admin, "POST", "/api/transactions", {
+        kind: "expense",
+        accountId: gopay.accounts[0].id,
+        amount: "10000",
+      })
+    ).data
+    const bal = async () =>
+      (await api(admin, "GET", `/api/wallets/${gopay.id}`)).data.accounts[0]
+        .balance
+    expect(await bal()).toBe("90000")
+    expect(
+      (await api(admin, "DELETE", `/api/transactions/${tx.id}`)).status,
+    ).toBe(200)
+    expect(await bal()).toBe("100000")
+    expect(
+      (await api(admin, "POST", `/api/transactions/${tx.id}/restore`)).status,
+    ).toBe(200)
+    expect(await bal()).toBe("90000")
+  })
+
+  test("update replaces legs; status flag works", async () => {
+    const tx = (
+      await api(admin, "POST", "/api/transactions", {
+        kind: "expense",
+        accountId: gopay.accounts[0].id,
+        amount: "5000",
+        status: "needs_review",
+      })
+    ).data
+    expect(tx.status).toBe("needs_review")
+    const updated = await api(admin, "PUT", `/api/transactions/${tx.id}`, {
+      kind: "expense",
+      accountId: bca.accounts[0].id,
+      amount: "7000",
+    })
+    expect(updated.status).toBe(200)
+    expect(updated.data.legs[0].walletName).toBe("BCA")
+    expect(updated.data.legs[0].amount).toBe("-7000")
+    expect(updated.data.status).toBe("confirmed")
+    const flagged = await api(
+      admin,
+      "PATCH",
+      `/api/transactions/${tx.id}/status`,
+      {
+        status: "needs_review",
+        reviewNote: "check",
+      },
+    )
+    expect(flagged.data.status).toBe("needs_review")
+    const review = await api(
+      admin,
+      "GET",
+      "/api/transactions?status=needs_review",
+    )
+    expect(review.data.items.map((t: J) => t.id)).toContain(tx.id)
+  })
+
+  test("search and pagination", async () => {
+    const found = await api(admin, "GET", "/api/transactions?q=kenangan")
+    expect(found.data.items).toHaveLength(1)
+    const page1 = await api(admin, "GET", "/api/transactions?limit=2")
+    expect(page1.data.items).toHaveLength(2)
+    expect(page1.data.nextCursor).toBeTruthy()
+    const page2 = await api(
+      admin,
+      "GET",
+      `/api/transactions?limit=2&cursor=${encodeURIComponent(page1.data.nextCursor)}`,
+    )
+    const ids1 = page1.data.items.map((t: J) => t.id)
+    for (const t of page2.data.items) expect(ids1).not.toContain(t.id)
+  })
+
+  test("counterparty learns category and alias", async () => {
+    const draft = await api(admin, "POST", "/api/quick-parse", {
+      text: "kopi kenangan 30k",
+    })
+    expect(draft.data.draft.categoryId).toBe(foodId)
+    expect(draft.data.draft.amount).toBe("30000")
+  })
+
+  test("quick parse: transfer and income", async () => {
+    const t = (
+      await api(admin, "POST", "/api/quick-parse", {
+        text: "500rb bca to gopay",
+      })
+    ).data.draft
+    expect(t.kind).toBe("transfer")
+    expect(t.accountId).toBe(bca.accounts[0].id)
+    expect(t.toAccountId).toBe(gopay.accounts[0].id)
+    expect(t.amount).toBe("500000")
+    const i = (
+      await api(admin, "POST", "/api/quick-parse", { text: "+1.5jt gaji bca" })
+    ).data.draft
+    expect(i.kind).toBe("income")
+    expect(i.amount).toBe("1500000")
+  })
+})
+
+describe("sharing and access control", () => {
+  test("other users cannot see or touch my wallets", async () => {
+    expect((await api(member, "GET", "/api/wallets")).data).toHaveLength(0)
+    expect((await api(member, "GET", `/api/wallets/${bca.id}`)).status).toBe(
+      404,
+    )
+    expect(
+      (await api(member, "GET", "/api/transactions")).data.items,
+    ).toHaveLength(0)
+    const spend = await api(member, "POST", "/api/transactions", {
+      kind: "expense",
+      accountId: bca.accounts[0].id,
+      amount: "1",
+    })
+    expect(spend.status).toBe(404)
+  })
+
+  test("viewer can read but not write", async () => {
+    expect(
+      (
+        await api(admin, "POST", `/api/wallets/${bca.id}/members`, {
+          email: "member@example.com",
+          role: "viewer",
+        })
+      ).status,
+    ).toBe(200)
+    const wallets = (await api(member, "GET", "/api/wallets")).data
+    expect(wallets.map((w: J) => [w.name, w.role])).toEqual([["BCA", "viewer"]])
+    expect(
+      (await api(member, "GET", "/api/transactions")).data.items.length,
+    ).toBeGreaterThan(0)
+    const spend = await api(member, "POST", "/api/transactions", {
+      kind: "expense",
+      accountId: bca.accounts[0].id,
+      amount: "1",
+    })
+    expect(spend.status).toBe(403)
+  })
+
+  test("transfers into a wallet I can't see stay hidden", async () => {
+    // The BCA->GoPay transfer touches GoPay, which the member can't see.
+    const items = (await api(member, "GET", "/api/transactions")).data.items
+    expect(items.some((t: J) => t.kind === "transfer")).toBe(false)
+  })
+
+  test("editor can write; last owner cannot be removed", async () => {
+    await api(admin, "POST", `/api/wallets/${bca.id}/members`, {
+      email: "member@example.com",
+      role: "editor",
+    })
+    const spend = await api(member, "POST", "/api/transactions", {
+      kind: "expense",
+      accountId: bca.accounts[0].id,
+      amount: "1",
+    })
+    expect(spend.status).toBe(201)
+    const members = (await api(admin, "GET", `/api/wallets/${bca.id}/members`))
+      .data
+    const owner = members.find((m: J) => m.role === "owner")
+    expect(
+      (
+        await api(
+          admin,
+          "DELETE",
+          `/api/wallets/${bca.id}/members/${owner.userId}`,
+        )
+      ).status,
+    ).toBe(409)
+  })
+})
+
+describe("reports, budgets, recurring", () => {
+  const now = new Date()
+  const from = encodeURIComponent(
+    new Date(now.getFullYear(), now.getMonth(), 1).toISOString(),
+  )
+  const to = encodeURIComponent(
+    new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString(),
+  )
+
+  test("summary uses the display currency and counts fees", async () => {
+    const s = (
+      await api(admin, "GET", `/api/summary?from=${from}&to=${to}&currency=IDR`)
+    ).data
+    expect(s.currency).toBe("IDR")
+    expect(s.period.fees).toBe(2500)
+    expect(s.period.expense).toBeGreaterThanOrEqual(25000)
+    expect(s.reviewCount).toBe(1)
+  })
+
+  test("budgets track category spending", async () => {
+    await api(admin, "PUT", "/api/budgets", {
+      categoryId: foodId,
+      amount: "100000",
+      currency: "IDR",
+    })
+    const budgets = (
+      await api(admin, "GET", `/api/budgets?from=${from}&to=${to}`)
+    ).data
+    expect(budgets[0].spent).toBe(25000)
+    expect(budgets[0].amount).toBe(100000)
+  })
+
+  test("trend report", async () => {
+    const t = await api(
+      admin,
+      "GET",
+      "/api/reports/trend?months=3&tz=Asia/Jakarta",
+    )
+    expect(t.status).toBe(200)
+    expect(t.data.months).toHaveLength(3)
+  })
+
+  test("recurring rule catches up missed occurrences", async () => {
+    const start = new Date(Date.now() - 65 * 86_400_000).toISOString()
+    const rule = await api(admin, "POST", "/api/recurring", {
+      name: "Netflix",
+      interval: "monthly",
+      startAt: start,
+      template: {
+        kind: "expense",
+        accountId: bca.accounts[0].id,
+        amount: "186000",
+        counterparty: "Netflix",
+      },
+    })
+    expect(rule.status).toBe(201)
+    // Creating a rule triggers a run in the background; run again in case it lost the lock race.
+    let items: J[] = []
+    for (let i = 0; i < 20 && items.length < 3; i++) {
+      await runDueRules()
+      items = (await api(admin, "GET", "/api/transactions?q=netflix")).data
+        .items
+      if (items.length < 3) await Bun.sleep(100)
+    }
+    expect(items.length).toBe(3)
+    const rules = (await api(admin, "GET", "/api/recurring")).data
+    expect(new Date(rules[0].nextRunAt).getTime()).toBeGreaterThan(Date.now())
+  })
+
+  test("CSV export has a row per leg", async () => {
+    const res = await fetch(`${BASE}/api/export/transactions.csv`, {
+      headers: { authorization: `Bearer ${admin}` },
+    })
+    expect(res.headers.get("content-type")).toContain("text/csv")
+    const lines = (await res.text()).trim().split("\n")
+    expect(lines[0]).toStartWith("date,kind,status")
+    expect(lines.length).toBeGreaterThan(10)
+  })
+})
+
+describe("scans", () => {
+  test("text upload is queued and duplicate is refused", async () => {
+    const form = () => {
+      const fd = new FormData()
+      fd.set("text", "TOKO TEST\nTOTAL 10.000")
+      fd.set("source", "paste")
+      return fd
+    }
+    const headers = { authorization: `Bearer ${admin}` }
+    const first = await fetch(`${BASE}/api/receipts`, {
+      method: "POST",
+      headers,
+      body: form(),
+    })
+    expect(first.status).toBe(201)
+    const body = (await first.json()) as J
+    expect(body.status).toBe("queued")
+    const dup = await fetch(`${BASE}/api/receipts`, {
+      method: "POST",
+      headers,
+      body: form(),
+    })
+    expect(dup.status).toBe(409)
+    const dupBody = (await dup.json()) as J
+    expect(dupBody.details.receiptId).toBe(body.id)
+    // Other users can't read it.
+    expect((await api(member, "GET", `/api/receipts/${body.id}`)).status).toBe(
+      404,
+    )
+    expect(
+      (await api(admin, "POST", `/api/receipts/${body.id}/discard`)).status,
+    ).toBe(200)
+  })
+
+  test("rejects non-image files", async () => {
+    const fd = new FormData()
+    fd.set(
+      "files",
+      new File(["#!/bin/sh"], "x.sh", { type: "application/x-sh" }),
+    )
+    const res = await fetch(`${BASE}/api/receipts`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${admin}` },
+      body: fd,
+    })
+    expect(res.status).toBe(400)
+  })
+})

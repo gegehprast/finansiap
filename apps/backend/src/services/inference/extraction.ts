@@ -1,0 +1,270 @@
+import { DOC_TYPES } from "@finansiap/shared"
+import { z } from "zod"
+
+/**
+ * What the model must return. Kept flat with nullable fields: small local
+ * models follow flat schemas far more reliably than nested unions.
+ *
+ * Validation is lenient (coerces "35.000" style strings, clamps confidences)
+ * because the model's JSON is constrained by Ollama but its *values* are not.
+ */
+
+const num = z.preprocess((v) => {
+  if (v === null || v === undefined || v === "") return null
+  if (typeof v === "number") return Number.isFinite(v) ? v : null
+  if (typeof v === "string") {
+    const cleaned = v.replace(/[^\d.,-]/g, "")
+    // "35.000" / "1.234.567" => thousands dots; "12,50" => decimal comma
+    let normal = cleaned
+    if (/^\d{1,3}(\.\d{3})+$/.test(cleaned)) normal = cleaned.replace(/\./g, "")
+    else if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(cleaned))
+      normal = cleaned.replace(/,/g, "")
+    else if (/^\d+,\d{1,2}$/.test(cleaned)) normal = cleaned.replace(",", ".")
+    const n = Number(normal)
+    return Number.isFinite(n) ? n : null
+  }
+  return null
+}, z.number().nullable())
+
+const str = z.preprocess(
+  (v) => (typeof v === "string" && v.trim() !== "" ? v.trim() : null),
+  z.string().nullable(),
+)
+
+const conf = z.preprocess((v) => {
+  const n = typeof v === "number" ? v : Number(v)
+  if (!Number.isFinite(n)) return null
+  return Math.min(1, Math.max(0, n > 1 ? n / 100 : n))
+}, z.number().nullable())
+
+export const ExtractionSchema = z.object({
+  docType: z.preprocess(
+    (v) =>
+      typeof v === "string" && (DOC_TYPES as readonly string[]).includes(v)
+        ? v
+        : "unknown",
+    z.enum(DOC_TYPES),
+  ),
+  merchant: str,
+  merchantRaw: str,
+  date: str,
+  time: str,
+  currency: str,
+  total: num,
+  subtotal: num,
+  tax: num,
+  serviceCharge: num,
+  tip: num,
+  discount: num,
+  items: z
+    .array(
+      z.object({
+        name: z.preprocess(
+          (v) => (typeof v === "string" ? v.trim() : ""),
+          z.string(),
+        ),
+        quantity: num,
+        unitPrice: num,
+        total: num,
+      }),
+    )
+    .catch([]),
+  paymentMethod: str,
+  paymentProvider: str,
+  cardLast4: z.preprocess((v) => {
+    if (typeof v !== "string" && typeof v !== "number") return null
+    const digits = String(v).replace(/\D/g, "")
+    return digits.length >= 4 ? digits.slice(-4) : null
+  }, z.string().nullable()),
+  direction: z.preprocess(
+    (v) => (v === "in" || v === "out" ? v : null),
+    z.enum(["in", "out"]).nullable(),
+  ),
+  fromName: str,
+  fromAccount: str,
+  toName: str,
+  toAccount: str,
+  fee: num,
+  reference: str,
+  accountName: str,
+  balances: z
+    .array(
+      z.object({
+        asset: z.preprocess(
+          (v) => (typeof v === "string" ? v.trim() : ""),
+          z.string(),
+        ),
+        amount: num,
+        network: str,
+      }),
+    )
+    .catch([]),
+  statementRows: z
+    .array(
+      z.object({
+        date: str,
+        description: z.preprocess(
+          (v) => (typeof v === "string" ? v.trim() : ""),
+          z.string(),
+        ),
+        amount: num,
+      }),
+    )
+    .catch([]),
+  categoryGuess: str,
+  notes: str,
+  confidenceOverall: conf,
+  confidenceTotal: conf,
+  confidenceDate: conf,
+  confidenceMerchant: conf,
+})
+
+export type Extraction = z.infer<typeof ExtractionSchema>
+
+const nullable = (type: string) => ({ type: [type, "null"] })
+
+/**
+ * JSON Schema handed to Ollama's `format` (grammar-constrained decoding).
+ * Hand-written so it uses `type: [x, "null"]` instead of anyOf, which
+ * constrains small models better.
+ */
+export const EXTRACTION_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    docType: { type: "string", enum: [...DOC_TYPES] },
+    merchant: nullable("string"),
+    merchantRaw: nullable("string"),
+    date: nullable("string"),
+    time: nullable("string"),
+    currency: nullable("string"),
+    total: nullable("number"),
+    subtotal: nullable("number"),
+    tax: nullable("number"),
+    serviceCharge: nullable("number"),
+    tip: nullable("number"),
+    discount: nullable("number"),
+    items: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          quantity: nullable("number"),
+          unitPrice: nullable("number"),
+          total: nullable("number"),
+        },
+        required: ["name", "quantity", "unitPrice", "total"],
+      },
+    },
+    paymentMethod: nullable("string"),
+    paymentProvider: nullable("string"),
+    cardLast4: nullable("string"),
+    direction: { type: ["string", "null"], enum: ["in", "out", null] },
+    fromName: nullable("string"),
+    fromAccount: nullable("string"),
+    toName: nullable("string"),
+    toAccount: nullable("string"),
+    fee: nullable("number"),
+    reference: nullable("string"),
+    accountName: nullable("string"),
+    balances: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          asset: { type: "string" },
+          amount: nullable("number"),
+          network: nullable("string"),
+        },
+        required: ["asset", "amount", "network"],
+      },
+    },
+    statementRows: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          date: nullable("string"),
+          description: { type: "string" },
+          amount: nullable("number"),
+        },
+        required: ["date", "description", "amount"],
+      },
+    },
+    categoryGuess: nullable("string"),
+    notes: nullable("string"),
+    confidenceOverall: { type: "number" },
+    confidenceTotal: { type: "number" },
+    confidenceDate: { type: "number" },
+    confidenceMerchant: { type: "number" },
+  },
+  required: [
+    "docType",
+    "merchant",
+    "merchantRaw",
+    "date",
+    "time",
+    "currency",
+    "total",
+    "subtotal",
+    "tax",
+    "serviceCharge",
+    "tip",
+    "discount",
+    "items",
+    "paymentMethod",
+    "paymentProvider",
+    "cardLast4",
+    "direction",
+    "fromName",
+    "fromAccount",
+    "toName",
+    "toAccount",
+    "fee",
+    "reference",
+    "accountName",
+    "balances",
+    "statementRows",
+    "categoryGuess",
+    "notes",
+    "confidenceOverall",
+    "confidenceTotal",
+    "confidenceDate",
+    "confidenceMerchant",
+  ],
+} as const
+
+/**
+ * Arithmetic check: items + tax + service + tip - discount should equal total.
+ * Returns null when there is not enough data to check.
+ */
+export function totalsMismatch(
+  x: Extraction,
+): { expected: number; got: number } | null {
+  if (x.total === null || x.items.length === 0) return null
+  const itemsSum = x.items.reduce((s, i) => s + (i.total ?? 0), 0)
+  if (itemsSum === 0) return null
+  const base = x.subtotal ?? itemsSum
+  const computed =
+    base +
+    (x.tax ?? 0) +
+    (x.serviceCharge ?? 0) +
+    (x.tip ?? 0) -
+    Math.abs(x.discount ?? 0)
+  const tolerance = Math.max(1, Math.abs(x.total) * 0.01)
+  // Accept either the subtotal-based or the items-based computation.
+  const computedFromItems =
+    itemsSum +
+    (x.tax ?? 0) +
+    (x.serviceCharge ?? 0) +
+    (x.tip ?? 0) -
+    Math.abs(x.discount ?? 0)
+  if (
+    Math.abs(computed - x.total) <= tolerance ||
+    Math.abs(computedFromItems - x.total) <= tolerance ||
+    Math.abs(itemsSum - x.total) <= tolerance
+  ) {
+    return null
+  }
+  return { expected: computedFromItems, got: x.total }
+}
