@@ -33,28 +33,23 @@ Generate the secrets with `openssl rand -base64 48`.
 
 ### Firewalls (ufw / firewalld)
 
-By default the app container reaches Ollama on the host at `host.docker.internal:11434`. If a host firewall blocks Docker's bridge, either allow it:
+The app container reaches Ollama on the host at `host.docker.internal:11434`. If a host firewall blocks Docker's bridge, allow the app network (fixed at `10.201.0.0/24`, see `COMPOSE_SUBNET`):
 
 ```bash
-sudo ufw allow from 10.201.0.0/24 to any port 11434 proto tcp   # the app network (COMPOSE_SUBNET)
-```
-
-or run the app on the host network. It then listens on `127.0.0.1` only and reaches Ollama, Postgres and Redis over localhost. Put this in `.env`:
-
-```bash
-COMPOSE_FILE=docker-compose.yml:docker-compose.host.yml
+sudo ufw allow from 10.201.0.0/24 to any port 11434 proto tcp
 ```
 
 ### Phone access over Tailscale
 
-Cameras, clipboard and "install app" need HTTPS. Tailscale gives the machine a real certificate, reachable only inside your tailnet:
+Publish the app on the machine's Tailscale IP in `.env`, so only devices in your tailnet can reach it:
 
 ```bash
-tailscale serve --bg 3001
-# → https://<machine>.<tailnet>.ts.net
+APP_BIND=100.x.y.z    # your machine's Tailscale IP (tailscale ip -4)
 ```
 
-This requires HTTPS certificates to be enabled for the tailnet (Tailscale admin → DNS → HTTPS). Set `APP_URL` and `CORS_ORIGIN` in `.env` to that URL.
+Then open `http://100.x.y.z:3001` on the phone. Docker publishes the port itself, so no firewall rule for 3001 is needed.
+
+Over plain HTTP everything works except installing the app, the share target and the offline cache (they need HTTPS). For HTTPS, use `tailscale serve --bg 3001` if your control server issues certificates (Tailscale does; Headscale doesn't), or put a reverse proxy with a real certificate in front.
 
 ## Develop
 
