@@ -193,7 +193,7 @@ export function TxForm({
     field?: string
     message: string
   } | null>(null)
-  const idempotencyKey = useRef(crypto.randomUUID())
+  const idempotencyKey = useRef(newId())
   const amountRef = useRef<HTMLInputElement>(null)
 
   // Default account: last used, else first account in the user's display currency.
@@ -807,4 +807,11 @@ function LineItems({
       </button>
     </div>
   )
+}
+
+/** Random id that also works over plain HTTP (crypto.randomUUID needs a secure context). */
+function newId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID()
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
 }
