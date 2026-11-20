@@ -5,6 +5,7 @@ import {
   fixThousandsSeparators,
   totalsMismatch,
 } from "@/services/inference/extraction"
+import { contextSize } from "@/services/inference/ollama"
 import { advance } from "@/services/recurring"
 
 function extraction(partial: Record<string, unknown>) {
@@ -121,5 +122,17 @@ describe("fixThousandsSeparators", () => {
     const usd = extraction({ currency: "USD", total: 12.5 })
     expect(fixThousandsSeparators(usd)).toBe(false)
     expect(usd.total).toBe(12.5)
+  })
+})
+
+describe("contextSize", () => {
+  test("a single receipt gets a small context", () => {
+    expect(contextSize(1, 0)).toBe(8192)
+    expect(contextSize(0, 500)).toBe(8192)
+  })
+  test("grows with pages and stays capped", () => {
+    expect(contextSize(4, 0)).toBe(16384)
+    expect(contextSize(6, 20000)).toBe(28672)
+    expect(contextSize(6, 60000)).toBe(32768)
   })
 })

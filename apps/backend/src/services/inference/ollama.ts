@@ -29,10 +29,31 @@ interface TagsResponse {
 
 export class InferenceError extends ServiceUnavailableError {
   public readonly retryable: boolean
-  public constructor(message: string, retryable: boolean) {
+  /** The GPU ran out of memory (a smaller context may still fit). */
+  public readonly outOfMemory: boolean
+  public constructor(message: string, retryable: boolean, outOfMemory = false) {
     super(message)
     this.retryable = retryable
+    this.outOfMemory = outOfMemory
   }
+}
+
+const OOM_RE = /out of memory|cudaMalloc failed|failed to allocate/i
+
+/**
+ * Context window (tokens) for one request: prompt + images + text + answer,
+ * with headroom. The KV cache Ollama reserves grows with this number, so a
+ * receipt shouldn't ask for 16k: on a 10 GB card that pushed model layers to
+ * the CPU and left no room for the vision encoder.
+ */
+export function contextSize(imageCount: number, textChars: number): number {
+  const PROMPT = 2000 // system prompt incl. wallets/categories
+  const ANSWER = 1500 // JSON output
+  const PER_IMAGE = 3000 // a ~1600px page is ~1.7–2.5k vision tokens
+  const needed =
+    PROMPT + ANSWER + imageCount * PER_IMAGE + Math.ceil(textChars / 3)
+  const rounded = Math.ceil(needed / 2048) * 2048
+  return Math.min(32768, Math.max(8192, rounded))
 }
 
 export async function chatJson(options: {
@@ -55,14 +76,27 @@ export async function chatJson(options: {
         format: options.schema,
         stream: false,
         keep_alive: config.OLLAMA_KEEP_ALIVE,
-        // Deterministic extraction; enough context for a few images + prompt.
-        options: { temperature: 0, num_ctx: options.numCtx ?? 16384 },
+        // Deterministic extraction; context sized by the caller (contextSize).
+        options: { temperature: 0, num_ctx: options.numCtx ?? 8192 },
       }),
       signal: AbortSignal.timeout(config.OLLAMA_TIMEOUT_MS),
     })
     const body = (await res.json().catch(() => ({}))) as ChatResponse
     if (!res.ok || body.error) {
       const message = body.error ?? `Ollama returned HTTP ${res.status}`
+      if (OOM_RE.test(message)) {
+        logger.warn("Ollama ran out of GPU memory", {
+          model,
+          numCtx: options.numCtx,
+        })
+        return err(
+          new InferenceError(
+            "The GPU ran out of memory. Close other GPU-heavy apps (games, image generation) and try again.",
+            true,
+            true,
+          ),
+        )
+      }
       // 404 = model not pulled; 400 = bad request — retrying won't help.
       return err(new InferenceError(message, res.status >= 500))
     }

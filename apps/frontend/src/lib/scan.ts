@@ -10,8 +10,8 @@ import { timeZone } from "@/lib/format"
 
 export type ScanSource = "camera" | "upload" | "paste" | "share" | "text"
 
-const MAX_EDGE = 1800
-const MAX_TALL_EDGE = 2600 // long receipts keep more height
+const MAX_EDGE = 1600
+const MAX_TALL_EDGE = 2400 // long receipts keep more height
 const MAX_PDF_PAGES = 4
 
 async function loadImage(file: Blob): Promise<ImageBitmap | HTMLImageElement> {

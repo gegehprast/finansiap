@@ -11,7 +11,11 @@ import {
   fixThousandsSeparators,
   totalsMismatch,
 } from "@/services/inference/extraction"
-import { type ChatMessage, chatJson } from "@/services/inference/ollama"
+import {
+  type ChatMessage,
+  chatJson,
+  contextSize,
+} from "@/services/inference/ollama"
 import {
   retryPrompt,
   systemPrompt,
@@ -168,11 +172,26 @@ async function processJob(job: ReceiptJob): Promise<void> {
   let extraction: Extraction | null = null
   let model: string | null = null
   let lastError = ""
+  let numCtx = contextSize(images.length, receipt.textContent?.length ?? 0)
+  let shrunk = false
   // One normal attempt + one self-correction attempt on bad JSON / bad totals.
   for (let attempt = 0; attempt < 2; attempt++) {
-    const reply = await chatJson({ messages, schema: EXTRACTION_JSON_SCHEMA })
+    const reply = await chatJson({
+      messages,
+      schema: EXTRACTION_JSON_SCHEMA,
+      numCtx,
+    })
     if (reply.isErr()) {
       lastError = reply.error.message
+      if (reply.error.outOfMemory && !shrunk) {
+        // Ollama unloads the model after an OOM; retry once with a smaller
+        // context (less KV cache) without using up the correction attempt.
+        shrunk = true
+        numCtx = Math.max(4096, Math.floor(numCtx / 2))
+        await Bun.sleep(1500)
+        attempt--
+        continue
+      }
       if (!reply.error.retryable) break
       continue
     }
