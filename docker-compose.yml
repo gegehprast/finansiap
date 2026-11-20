@@ -93,6 +93,14 @@ services:
               capabilities: [gpu]
     restart: unless-stopped
 
+networks:
+  default:
+    # A fixed range, so a host firewall can allow exactly this network to
+    # reach Ollama:  ufw allow from 10.201.0.0/24 to any port 11434 proto tcp
+    ipam:
+      config:
+        - subnet: ${COMPOSE_SUBNET:-10.201.0.0/24}
+
 volumes:
   postgres_data:
   redis_data:

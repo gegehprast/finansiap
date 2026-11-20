@@ -36,7 +36,7 @@ Generate the secrets with `openssl rand -base64 48`.
 By default the app container reaches Ollama on the host at `host.docker.internal:11434`. If a host firewall blocks Docker's bridge, either allow it:
 
 ```bash
-sudo ufw allow from 10.0.0.0/8 to any port 11434 proto tcp
+sudo ufw allow from 10.201.0.0/24 to any port 11434 proto tcp   # the app network (COMPOSE_SUBNET)
 ```
 
 or run the app on the host network. It then listens on `127.0.0.1` only and reaches Ollama, Postgres and Redis over localhost. Put this in `.env`:
