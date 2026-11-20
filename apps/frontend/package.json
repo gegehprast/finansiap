@@ -11,10 +11,15 @@
     },
     "dependencies": {
         "@tailwindcss/vite": "catalog:",
+        "@tanstack/react-query": "catalog:",
+        "lucide-react": "^1.77.0",
         "openapi-fetch": "catalog:",
+        "pdfjs-dist": "^6.5.438",
         "react": "catalog:",
         "react-dom": "catalog:",
-        "tailwindcss": "catalog:"
+        "tailwindcss": "catalog:",
+        "wouter": "^3.13.0",
+        "@finansiap/shared": "workspace:*"
     },
     "devDependencies": {
         "@types/node": "catalog:",

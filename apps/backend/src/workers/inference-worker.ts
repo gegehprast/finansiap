@@ -8,6 +8,7 @@ import {
   EXTRACTION_JSON_SCHEMA,
   type Extraction,
   ExtractionSchema,
+  fixThousandsSeparators,
   totalsMismatch,
 } from "@/services/inference/extraction"
 import { type ChatMessage, chatJson } from "@/services/inference/ollama"
@@ -194,6 +195,11 @@ async function processJob(job: ReceiptJob): Promise<void> {
       continue
     }
     const candidate = parsed.data
+    if (fixThousandsSeparators(candidate)) {
+      logger.debug("Rescaled amounts read with a decimal point", {
+        receiptId: receipt.id,
+      })
+    }
     const mismatch = totalsMismatch(candidate)
     if (mismatch && attempt === 0 && candidate.docType === "receipt") {
       extraction = candidate // keep as fallback

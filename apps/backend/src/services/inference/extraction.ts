@@ -235,6 +235,61 @@ export const EXTRACTION_JSON_SCHEMA = {
 } as const
 
 /**
+ * Currencies whose receipts never show cents but print thousands with dots
+ * ("68.200" = 68,200). Small models sometimes read those as decimals (68.2).
+ */
+const NO_CENTS_CURRENCIES = new Set([
+  "IDR",
+  "VND",
+  "KRW",
+  "JPY",
+  "CLP",
+  "PYG",
+  "UGX",
+  "IRR",
+])
+
+const isFractional = (n: number | null) =>
+  n !== null && Math.abs(n - Math.round(n)) > 1e-9
+
+/**
+ * Undo "68.200 read as 68.2" for no-cents currencies: if any amount is
+ * fractional, every amount was read with the dot as a decimal point, so
+ * multiply all of them by 1000. Returns whether it changed anything.
+ */
+export function fixThousandsSeparators(x: Extraction): boolean {
+  const code = x.currency
+    ?.trim()
+    .toUpperCase()
+    .replace(/^RP\.?$/, "IDR")
+  if (!code || !NO_CENTS_CURRENCIES.has(code)) return false
+  const money = [
+    x.total,
+    x.subtotal,
+    x.tax,
+    x.serviceCharge,
+    x.tip,
+    x.discount,
+    x.fee,
+    ...x.items.flatMap((i) => [i.total, i.unitPrice]),
+  ]
+  if (!money.some(isFractional)) return false
+  const scale = (n: number | null) => (n === null ? null : Math.round(n * 1000))
+  x.total = scale(x.total)
+  x.subtotal = scale(x.subtotal)
+  x.tax = scale(x.tax)
+  x.serviceCharge = scale(x.serviceCharge)
+  x.tip = scale(x.tip)
+  x.discount = scale(x.discount)
+  x.fee = scale(x.fee)
+  for (const item of x.items) {
+    item.total = scale(item.total)
+    item.unitPrice = scale(item.unitPrice)
+  }
+  return true
+}
+
+/**
  * Arithmetic check: items + tax + service + tip - discount should equal total.
  * Returns null when there is not enough data to check.
  */

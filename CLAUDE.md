@@ -1,136 +1,34 @@
-# Instructions for AI Agents Working on BunKit
+# Finansiap — notes for AI agents
 
-BunKit is a project that aims to be a production-ready monorepo template for building HTTP APIs and WebSocket backends with Bun, TypeScript, and PostgreSQL.
+Multi-user finance tracker built on the BunKit template. See README.md for the product and architecture.
 
-## Project Layout
+## Layout
 
-- `apps/backend` — HTTP/WebSocket API (`src/`), tests in `tests/` (see Testing below)
-- `apps/frontend` — reference React 19 + Vite + TailwindCSS frontend (example only; safe to replace or delete)
-- `packages/server` (`@bunkit/server`) — the type-safe HTTP/WebSocket framework built on `Bun.serve`
-- `packages/result` (`@bunkit/result`) — the `Result<T, E>` implementation used everywhere
-- Workspace uses Bun's `catalog:` feature in the root `package.json` for shared dependency versions
+- `apps/backend`: Bun API, `/ws` push channel, inference worker, recurring scheduler. It also serves the built SPA.
+  - `src/services/`: business logic. Each area has one module: `transactions`, `wallets`, `reports`, `receipts`, `users`, `prices`, `recurring`.
+  - `src/services/inference/`: the Ollama client, extraction schema, prompt, and resolver (extraction → draft).
+  - `src/workers/inference-worker.ts`: drains the Redis queue, one job at a time.
+  - `src/routes/`: thin HTTP handlers. They validate with Zod, call a service, and map `AppError` → response via `fail()`.
+  - `tests/integration/routes/finance.routes.test.ts`: the end-to-end ledger behaviour. Keep it green.
+- `apps/frontend`: React PWA.
+  - `src/components/TxForm.tsx` is the single form for manual entry, editing and scan confirmation.
+  - Global sheets are opened through `useUi()` (`components/app-state.tsx`).
+- `packages/shared`: money math (`parseAmount`, `toDecimalString`) and enums used on both sides.
+- `packages/server` / `packages/result`: the BunKit framework. This repo owns them now; fixes go in directly.
 
-## Bun Runtime (MANDATORY)
+## Rules
 
-**You MUST use Bun, not Node.js:**
+- **Bun only** (`bun`, `bun test`, `bunx`). Run scripts from the repo root (`bun run <script>`).
+- **Money is never a float in storage.** Amounts are bigint atomic units (`numeric(78,0)`). Parse and format with `@finansiap/shared`. Floats are only for display and reporting (USD values, charts).
+- **Access control goes through wallets.** Every money query must be scoped by `wallet_members` (`services/access.ts`). A transaction is visible only if all of its legs are in the user's wallets.
+- **Result pattern at boundaries.** Services return `Result<T, AppError>`. Inside a `dbTry(...)` callback, throwing an `AppError` is allowed and is the way to abort a `db.transaction()`. `dbTry` converts it back into a Result. Don't add Result wrappers to small pure helpers.
+- Explicit access modifiers on class members. No `any` (scratch scripts excepted).
+- After changing routes, regenerate frontend types: `bun run openapi:generate`.
+- After changing schemas: `bun run backend:db:generate`, then `bun run backend:db:migrate`.
+- Inference must stay local (Ollama). Don't add calls that send user data to outside services. The only outbound calls are public price feeds (`services/prices.ts`).
 
-- ✅ `bun <file>` — Never use `node` or `ts-node`
-- ✅ `bun test` — Never use `jest` or `vitest`
-- ✅ `bun build` — Never use `webpack` or `esbuild`
-- ✅ `bun install` — Never use `npm`, `yarn`, or `pnpm`
-- ✅ `bun run <script>` — Use this for all package.json scripts
-- ✅ Bun automatically loads .env files — Never install or use `dotenv`
+## Testing
 
-## Bun Native APIs (MANDATORY)
-
-**Always prefer Bun's native APIs over npm packages:**
-
-- ✅ `Bun.file` for file handling — Never use `fs` or `fs-extra`
-- ✅ HTTP and WebSocket routes go through [`@bunkit/server`](packages/server) (built on `Bun.serve`) — never add `express`, `koa`, `fastify`, `ws`, or `socket.io`
-- ✅ If SQLite is ever needed, use `bun:sqlite` — never `better-sqlite3`
-- And so on...
-
-Note: this project's database is PostgreSQL via Drizzle ORM (`postgres` package), not SQLite — the `bun:sqlite` guidance only applies if a use case for embedded/local SQLite comes up.
-
-## Type Safety (MANDATORY)
-- **Avoid `any` at all cost**
-- **All things must be strongly typed, or properly inferred**
-
-## Result Pattern (MANDATORY)
-**Use `Result<T, E>` for error handling instead of exceptions:**
-```typescript
-import { ok, err, type Result } from "@bunkit/result"
-// ✅ CORRECT: Function returning Result
-function findUser(id: string): Result<User, AppError> {
-  const user = db.getUserById(id)
-  if (user) {
-    return ok(user)
-  } else {
-    return err(new NotFoundError(`User with id ${id} not found`))
-  }
-}
-// ❌ WRONG: Function throwing exceptions
-function findUser(id: string): User {
-  const user = db.getUserById(id)
-  if (user) {
-    return user
-  } else {  
-    throw new Error(`User with id ${id} not found`)
-  }
-}
-```
-
-### Chain Operations with Result
-
-**Use `.map()` and `.andThen()` for composing operations:**
-
-```typescript
-// ✅ CORRECT: Chain operations safely
-const result = findUser('123')
-  .map(user => user.email)
-  .andThen(email => sendEmail(email))
-  
-if (result.isOk()) {
-  console.log('Email sent!')
-} else {
-  console.error('Failed:', result.error)
-}
-```
-
-**Non-negotiable rules:**
-- ✅ All service methods MUST return `Result<T, E>`
-- ✅ All database operations MUST return `Result<T, E>`
-- ✅ Use explicit error types from `@/core/errors`
-- ❌ Never use generic `Error` class
-- ❌ Never throw on internal stuff
-
-## Class Access Modifiers (MANDATORY)
-**Always use explicit access modifiers in classes, even for public:**
-
-```typescript
-// ✅ CORRECT: Explicit access modifiers
-class UserService {
-  public constructor(private userRepository: UserRepository) {}
-  public getUser(id: string): Result<User, AppError> {
-    return this.userRepository.findById(id)
-  }
-}
-// ❌ WRONG: Missing access modifiers
-class UserService {
-  constructor(userRepository: UserRepository) {}
-  getUser(id: string): Result<User, AppError> {
-    return this.userRepository.findById(id)
-  }
-}
-```
-
-## Scripts (MANDATORY)
-**Always run scripts via `bun run <script>` from the root directory** — do not `cd` into an app/package first. Check the root `package.json` for the full list (e.g. `backend:dev`, `backend:test`, `backend:typecheck`, `backend:db:migrate`, `frontend:dev`, `result:test`, `server:test`).
-
-## Testing (MANDATORY)
-
-### Writing Tests
-
-**Test Organization (mirrors `apps/backend/src`):**
-- `apps/backend/tests/` — unit tests, organized by domain (`core/`, `db/`, `auth/`, `middlewares/`)
-- `apps/backend/tests/integration/` — integration tests, including HTTP route and WebSocket tests (`integration/routes/`)
-- Database tests use the test database configured in `.env.test`
-- All tests use the Result pattern for error handling
-
-**Database tests must:**
-- ✅ Use the test database (from `.env.test`)
-- ✅ Clean up data in `beforeEach` or `afterEach`
-- ✅ Use Result pattern for assertions
-- ❌ Never touch development database
-
-### Running Tests
-
-Preferred: run `bun test` from the project root — it runs across all workspaces (backend, frontend, `packages/result`, `packages/server`) in one go, no `cd` needed.
-
-```bash
-bun test                # all workspaces
-bun test apps/backend   # scope to one workspace/path
-bun test -t "some name" # filter by test name
-```
-
-The root scripts (`bun run backend:test`, `bun run frontend:test`, `bun run result:test`, `bun run server:test`) are equivalent but scoped to a single workspace.
+- `bun run test` runs every workspace from its own directory (plain `bun test` at the root would not load `apps/backend/.env.test`, and the integration tests refuse to run without it). Backend integration tests use `finansiap_test` and Redis db 1 (`apps/backend/.env.test`), and wipe them first.
+- Infra must be running: `docker compose up -d postgres redis`.
+- Tests never call Ollama. Scan tests only cover upload, dedupe and access.

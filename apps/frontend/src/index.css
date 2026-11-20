@@ -1,1 +1,124 @@
 @import "tailwindcss";
+
+/*
+ * Design tokens. One accent, neutral surfaces, system font.
+ * Dark mode follows the OS.
+ */
+@theme {
+  --color-bg: #f7f7f5;
+  --color-surface: #ffffff;
+  --color-surface-2: #efefec;
+  --color-line: #e3e3df;
+  --color-ink: #1b1d1b;
+  --color-muted: #6b6f6b;
+  --color-faint: #9a9e9a;
+  --color-accent: #1f7a5a;
+  --color-accent-soft: #e2f1ea;
+  --color-pos: #1f7a5a;
+  --color-neg: #c2412d;
+  --color-warn: #b7791f;
+  --color-warn-soft: #fdf3dc;
+
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #111311;
+    --color-surface: #1a1d1a;
+    --color-surface-2: #242824;
+    --color-line: #2e332e;
+    --color-ink: #ecedea;
+    --color-muted: #a0a59f;
+    --color-faint: #6f746e;
+    --color-accent: #4cc497;
+    --color-accent-soft: #173328;
+    --color-pos: #4cc497;
+    --color-neg: #f07a64;
+    --color-warn: #e6b450;
+    --color-warn-soft: #3a3020;
+  }
+}
+
+@layer base {
+  html,
+  body {
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+  }
+
+  body {
+    min-height: 100dvh;
+  }
+
+  /* Tabular figures everywhere money is shown. */
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  button,
+  [role="button"] {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px; /* prevents iOS zoom on focus */
+  }
+}
+
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-sheet {
+  animation: sheet-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.animate-fade {
+  animation: fade-in 0.15s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sheet,
+  .animate-fade {
+    animation: none;
+  }
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}

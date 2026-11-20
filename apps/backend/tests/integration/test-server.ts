@@ -14,7 +14,22 @@ export interface TestServer {
   getBaseUrl: () => string
 }
 
+/**
+ * Integration tests wipe their database. Refuse to run against anything that
+ * isn't clearly a test database (e.g. `bun test` from the repo root, where
+ * apps/backend/.env.test is not loaded).
+ */
+export function assertTestDatabase(): void {
+  const dbName = new URL(config.DATABASE_URL).pathname.slice(1)
+  if (config.NODE_ENV !== "test" || !dbName.endsWith("_test")) {
+    throw new Error(
+      `Refusing to run integration tests against "${dbName}" (NODE_ENV=${config.NODE_ENV}). Run them from apps/backend (bun run backend:test).`,
+    )
+  }
+}
+
 export async function createTestServer(): Promise<TestServer> {
+  assertTestDatabase()
   console.log("Creating test server...", config.PORT)
   const baseUrl = `http://localhost:${config.PORT || 3099}`
   let isStarted = false

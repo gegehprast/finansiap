@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { normalizeName } from "@/services/counterparties"
 import {
   ExtractionSchema,
+  fixThousandsSeparators,
   totalsMismatch,
 } from "@/services/inference/extraction"
 import { advance } from "@/services/recurring"
@@ -93,5 +94,32 @@ describe("normalizeName", () => {
     expect(normalizeName("GRAB*FOOD #123")).toBe("grabfood")
     expect(normalizeName("PT Indomaret Tbk")).toBe("indomaret")
     expect(normalizeName("Café Olé")).toBe("cafeole")
+  })
+})
+
+describe("fixThousandsSeparators", () => {
+  test("rescales IDR amounts read as decimals", () => {
+    const x = extraction({
+      currency: "IDR",
+      total: 68.2,
+      items: [
+        { name: "Susu", quantity: 2, unitPrice: 18.9, total: 37.8 },
+        { name: "Roti", quantity: 1, unitPrice: 17.5, total: 17.5 },
+        { name: "Sabun", quantity: 1, unitPrice: 12.9, total: 12.9 },
+      ],
+    })
+    expect(fixThousandsSeparators(x)).toBe(true)
+    expect(x.total).toBe(68200)
+    expect(x.items.map((i) => i.total)).toEqual([37800, 17500, 12900])
+    expect(totalsMismatch(x)).toBeNull()
+  })
+
+  test("leaves correct IDR and cent currencies alone", () => {
+    const idr = extraction({ currency: "IDR", total: 68200 })
+    expect(fixThousandsSeparators(idr)).toBe(false)
+    expect(idr.total).toBe(68200)
+    const usd = extraction({ currency: "USD", total: 12.5 })
+    expect(fixThousandsSeparators(usd)).toBe(false)
+    expect(usd.total).toBe(12.5)
   })
 })

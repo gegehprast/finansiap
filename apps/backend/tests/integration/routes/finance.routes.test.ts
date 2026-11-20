@@ -4,7 +4,11 @@ import { redis } from "@/core/redis"
 import { getDatabase } from "@/db/client"
 import { seedAssets } from "@/db/seed"
 import { runDueRules } from "@/services/recurring"
-import { createTestServer, type TestServer } from "../test-server"
+import {
+  assertTestDatabase,
+  createTestServer,
+  type TestServer,
+} from "../test-server"
 
 /**
  * End-to-end ledger behaviour over HTTP: registration rules, wallets,
@@ -41,6 +45,7 @@ async function api(
 }
 
 async function wipe() {
+  assertTestDatabase()
   const db = getDatabase()
   if (db.isErr()) throw db.error
   await db.value.execute(sql`TRUNCATE users, wallets, receipts, assets CASCADE`)

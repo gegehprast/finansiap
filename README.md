@@ -1,244 +1,119 @@
-# BunKit
+# Finansiap
 
-A production-ready starter monorepo template for building HTTP APIs and WebSocket backends with Bun, TypeScript, and PostgreSQL.
+A multi-user finance tracker that reads receipts with a model running on your own machine.
 
-## Overview
+- **Every wallet:** cash, bank accounts, e-wallets, credit cards, loans, and crypto addresses with one balance per token.
+- **Scan anything:** camera photo, screenshot, PDF, pasted text or email, or a file shared from another app. A local vision model (Ollama) extracts the merchant, amount, date, items and payment method, then matches them to your wallets and categories.
+- **Confirm before saving:** every scan opens a prefilled form. Uncertain fields are marked **check**. Choose **Save**, or **Save & flag** to fix it later from the review inbox.
+- **Balance screenshots:** scan an exchange or wallet screen and the app shows the difference per token, then reconciles in one tap. It never connects to a chain.
+- **Minimal taps:** quick add (`coffee 35k gopay`), paste or drop a receipt anywhere, hold **+** to open the camera, undo instead of confirm dialogs.
 
-| Layer | Technology |
-|-------|-----------|
-| Runtime | [Bun](https://bun.sh) >= 1.3.3 |
-| HTTP/WebSocket | [`@bunkit/server`](packages/server) — custom type-safe framework |
-| Error handling | [`@bunkit/result`](packages/result) — Result pattern |
-| Database | PostgreSQL + [Drizzle ORM](https://orm.drizzle.team) |
-| Validation | [Zod v4](https://zod.dev) |
-| Auth | JWT via [jose](https://github.com/panva/jose) |
-| API docs | OpenAPI 3.1 via [zod-openapi](https://github.com/samchungy/zod-openapi) |
-| Code quality | [Biome](https://biomejs.dev) |
-| Frontend (example) | React 19 + [Rolldown-Vite](https://vite.dev) + TailwindCSS 4 + TanStack Query |
+Also included:
+- Shared wallets (owner / editor / viewer) and invite-only sign-up
+- Budgets, recurring transactions, reports, search, CSV export
+- Real-time sync between devices
+- Installable PWA with a share target
+- Dark mode
 
-The included React frontend is a reference implementation. Replace it with any framework or no framework, or just delete it.
+Built on [BunKit](https://github.com/gegehprast/bunkit): Bun, a custom type-safe HTTP/WS framework, Drizzle + Postgres, React 19 + Tailwind 4.
 
-## Prerequisites
+## Run it
 
-- Bun >= 1.3.3
-- PostgreSQL >= 14
-
-## Quick Start
+You need Docker and [Ollama](https://ollama.com) with a vision model:
 
 ```bash
-git clone https://github.com/gegehprast/bunkit my-project && cd my-project
+ollama pull qwen3-vl:8b-instruct     # ~6 GB, fits an 8-10 GB GPU
+cp .env.example .env                 # then fill in the secrets (see below)
+bun run up                           # postgres + redis + app
+```
+
+Open http://127.0.0.1:3001. The first account you create becomes the admin. Invite others from **More → Users & invites**.
+
+Generate the secrets with `openssl rand -base64 48`.
+
+### Firewalls (ufw / firewalld)
+
+By default the app container reaches Ollama on the host at `host.docker.internal:11434`. If a host firewall blocks Docker's bridge, either allow it:
+
+```bash
+sudo ufw allow from 10.0.0.0/8 to any port 11434 proto tcp
+```
+
+or run the app on the host network. It then listens on `127.0.0.1` only and reaches Ollama, Postgres and Redis over localhost. Put this in `.env`:
+
+```bash
+COMPOSE_FILE=docker-compose.yml:docker-compose.host.yml
+```
+
+### Phone access over Tailscale
+
+Cameras, clipboard and "install app" need HTTPS. Tailscale gives the machine a real certificate, reachable only inside your tailnet:
+
+```bash
+tailscale serve --bg 3001
+# → https://<machine>.<tailnet>.ts.net
+```
+
+This requires HTTPS certificates to be enabled for the tailnet (Tailscale admin → DNS → HTTPS). Set `APP_URL` and `CORS_ORIGIN` in `.env` to that URL.
+
+## Develop
+
+```bash
 bun install
+bun run dev        # postgres + redis in Docker, API on :3001 with hot reload, Vite on :5173
 ```
 
-Create `apps/backend/.env.local`:
+Open http://localhost:5173. The dev server proxies `/api`, `/auth` and `/ws` to the backend, and accepts `*.ts.net` hosts, so `tailscale serve 5173` also works for testing on a phone.
 
-```bash
-NODE_ENV=development
-PORT=3001
-HOST=0.0.0.0
-DATABASE_URL=postgresql://user:password@localhost:5432/myapp_dev
-JWT_SECRET=your-super-secret-jwt-key-minimum-32-characters-long
-JWT_EXPIRES_IN=7d
-JWT_REFRESH_SECRET=your-super-secret-refresh-key-minimum-32-characters
-JWT_REFRESH_EXPIRES_IN=30d
-CORS_ORIGIN=http://localhost:5173
-LOG_LEVEL=debug
-```
+`bun run dev` stops the `app` container first, because both use port 3001.
 
-```bash
-bun run backend:db:generate   # generate migrations from schemas
-bun run backend:db:migrate    # apply migrations
+| Command | What it does |
+|---|---|
+| `bun run dev` | Infra + backend + frontend with reload |
+| `bun run up` / `down` / `logs` | The full Docker stack |
+| `bun run test` | All tests (backend integration tests use the `finansiap_test` database and refuse to run against anything else) |
+| `bun run typecheck` | Backend, frontend and shared |
+| `bun run backend:db:generate` | Create a migration after changing `apps/backend/src/db/schemas` |
+| `bun run backend:db:migrate` | Apply migrations to the dev and test databases |
+| `bun run openapi:generate` | Regenerate frontend API types after changing routes |
 
-bun run backend:dev           # backend on http://localhost:3001
-bun run frontend:dev          # frontend on http://localhost:5173
-```
+Backend env files live in `apps/backend/.env.local` (dev) and `.env.test` (tests). Both are gitignored; see `apps/backend/.env.example` for the variables.
 
-API docs available at `http://localhost:3001/docs` when the backend is running.
-
-## Project Structure
+## How it works
 
 ```
-bunkit/
-├── apps/
-│   ├── backend/
-│   │   ├── src/
-│   │   │   ├── main.ts
-│   │   │   ├── auth/          # JWT authentication
-│   │   │   ├── config/        # Environment config
-│   │   │   ├── core/          # Server, logger, errors, shutdown
-│   │   │   ├── db/            # Drizzle client, schemas, repositories
-│   │   │   ├── middlewares/
-│   │   │   └── routes/        # HTTP + WebSocket routes
-│   │   ├── drizzle/           # Migrations
-│   │   ├── scripts/           # Code generation scripts
-│   │   └── tests/
-│   └── frontend/              # Example React app (replaceable)
-│       └── src/
-│           ├── components/
-│           ├── hooks/
-│           ├── lib/
-│           └── generated/     # Auto-generated types from backend
-├── packages/
-│   ├── server/                # @bunkit/server
-│   └── result/                # @bunkit/result
-└── scripts/
-    └── lint.ts
+apps/backend     Bun API, /ws push channel, inference worker, scheduler; serves the built SPA
+apps/frontend    React PWA (TanStack Query, wouter, Tailwind)
+packages/shared  Money math (bigint atomic units) and shared enums
+packages/server  @bunkit/server (HTTP/WS framework)
+packages/result  Result<T, E>
 ```
 
-## Scripts
+**Ledger.** A transaction has one or more *postings* (legs) on *accounts*, where an account is one asset in one wallet. An expense is one negative leg. A transfer is −X / +X, plus an optional fee leg. An exchange moves between two assets. Amounts are integers in the asset's smallest unit (`numeric(78,0)`), so an 18-decimal token balance is exact.
 
-All commands run from the repository root.
+**Currencies.** USD is the system-wide pivot. Each posting stores its USD value at the time it happened. Your display currency (set in Profile) converts at the latest rate. An amount that's already in your display currency is shown exactly. Fiat rates come from open.er-api.com and crypto prices from CoinGecko, refreshed hourly. Only public prices are fetched; your data never leaves the server. You can also set a manual price per asset.
 
-### Workspace
+**Scans.**
+1. The upload is stored.
+2. A job goes on a Redis queue.
+3. The worker sends the images and text to Ollama with a JSON schema (constrained output). The prompt includes your wallet names, categories and today's date.
+4. The answer is checked:
+   - Do the items add up to the total? If not, the model gets one retry.
+   - Were thousands separators read as decimals (IDR "68.200" → 68.2)? If so, the amounts are rescaled.
+5. A resolver matches the payment to a wallet: card last-4, then provider name, then the merchant's last wallet, then cash, then the most recent wallet. The merchant's category comes from its history or the model's guess.
+6. The draft is pushed to your devices over the WebSocket.
 
-| Command | Description |
-|---------|-------------|
-| `bun run lint` | Lint all packages |
-| `bun run check` | Biome check with auto-fix |
-| `bun run format` | Format all code |
+When you save, merchant aliases and categories are learned, and your corrections are recorded per scan.
 
-### Backend
+PDFs are rendered to images in the browser (pdf.js) because the local model reads images, not PDFs.
 
-| Command | Description |
-|---------|-------------|
-| `bun run backend:dev` | Start with hot reload |
-| `bun run backend:start` | Start (production) |
-| `bun run backend:typecheck` | Type check |
-| `bun run backend:test` | Run tests |
-| `bun run backend:db:generate` | Generate Drizzle migrations |
-| `bun run backend:db:migrate` | Apply migrations |
-| `bun run backend:db:studio` | Open Drizzle Studio |
-| `bun run backend:openapi:generate` | Generate OpenAPI types → `apps/frontend/src/generated` |
-| `bun run backend:ws-types:generate` | Generate WebSocket types → `apps/frontend/src/generated` |
+## Configuration
 
-### Frontend
-
-| Command | Description |
-|---------|-------------|
-| `bun run frontend:dev` | Start dev server |
-| `bun run frontend:build` | Production build |
-| `bun run frontend:preview` | Preview production build |
-| `bun run frontend:typecheck` | Type check |
-
-## Core Concepts
-
-### Defining Routes
-
-```typescript
-import { createRoute } from "@bunkit/server"
-import { z } from "zod"
-
-const TodoSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  completed: z.boolean(),
-})
-
-createRoute("GET", "/api/todos/:id")
-  .response(TodoSchema)
-  .handler(({ params }) => {
-    return { id: params.id, title: "Example", completed: false }
-  })
-```
-
-### Result Pattern
-
-All service and repository methods must return `Result<T, E>` — never throw.
-
-```typescript
-import { ok, err, type Result } from "@bunkit/result"
-
-function findUser(id: string): Result<User, AppError> {
-  const user = db.getUserById(id)
-  return user ? ok(user) : err(new NotFoundError(`User ${id} not found`))
-}
-
-const result = findUser("123")
-  .map(user => user.email)
-  .andThen(email => sendEmail(email))
-```
-
-### Type Generation
-
-After modifying backend schemas, regenerate types for the frontend:
-
-```bash
-bun run backend:openapi:generate    # REST API types
-bun run backend:ws-types:generate   # WebSocket message types
-```
-
-Generated files are written to `apps/frontend/src/generated/`. Use them with `openapi-fetch`:
-
-```typescript
-import createClient from "openapi-fetch"
-import type { paths } from "@/generated/openapi"
-
-const client = createClient<paths>({ baseUrl: "http://localhost:3001" })
-
-const { data, error } = await client.GET("/api/todos/{id}", {
-  params: { path: { id: "123" } },
-})
-```
-
-### WebSocket Routes
-
-```typescript
-import { createWebSocketRoute } from "@bunkit/server"
-import { z } from "zod"
-
-createWebSocketRoute("/ws/chat")
-  .onMessage("chat", z.object({ roomId: z.string(), message: z.string() }), ({ data, ws }) => {
-    ws.send({ type: "chat", ...data })
-  })
-```
-
-## Example Features
-
-The template ships with working examples that can be removed or replaced:
-
-- **Auth** — registration, login, JWT access/refresh tokens, protected routes
-- **Todos** — full CRUD with user-scoped data
-- **Chat** — WebSocket rooms, message broadcasting, typing indicators, user presence
-
-## Adding New Routes
-
-1. Create a route file in `apps/backend/src/routes/`
-2. Register it in `apps/backend/src/routes/index.ts`
-3. Run `bun run backend:openapi:generate` to update frontend types
-
-## Adding Database Tables
-
-1. Define schema in `apps/backend/src/db/schemas/`
-2. `bun run backend:db:generate` — generate migration
-3. `bun run backend:db:migrate` — apply migration
-4. Create a repository in `apps/backend/src/db/repositories/`
-
-## Testing
-
-Tests must be run from each package directory:
-
-```bash
-cd apps/backend && bun test
-cd packages/server && bun test
-cd packages/result && bun test
-```
-
-Root shortcuts: `bun run backend:test`, `bun run server:test`, `bun run result:test`
-
-## Deployment
-
-**Backend** — Bun runs TypeScript directly, no build step required:
-
-```bash
-# Set NODE_ENV=production, strong JWT secrets, production DATABASE_URL, correct CORS_ORIGIN
-bun run backend:db:migrate
-bun run backend:start
-```
-
-**Frontend**:
-
-```bash
-bun run frontend:build   # outputs to apps/frontend/dist/
-```
-
-Deploy `apps/frontend/dist/` to any static host (Vercel, Netlify, Cloudflare Pages, etc.).
+| Variable | Default | |
+|---|---|---|
+| `OLLAMA_URL` | `http://host.docker.internal:11434` | Where Ollama runs |
+| `OLLAMA_MODEL` | `qwen3-vl:8b-instruct` | Any Ollama vision model; `qwen3-vl:4b-instruct` is faster |
+| `OLLAMA_KEEP_ALIVE` | `5m` | How long the model stays in VRAM after a scan |
+| `ALLOW_SIGNUP` | `false` | `true` lets anyone register without an invite |
+| `FX_DISABLED` | `false` | Disable price fetching (offline / tests) |
+| `APP_BIND` | `127.0.0.1` | Published address in bridge mode |
