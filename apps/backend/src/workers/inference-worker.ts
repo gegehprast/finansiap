@@ -6,6 +6,7 @@ import { getDatabase } from "@/db/client"
 import { receipts } from "@/db/schemas"
 import { publishToUser } from "@/services/events"
 import {
+  dropOverlapRepeats,
   EXTRACTION_JSON_SCHEMA,
   type Extraction,
   ExtractionSchema,
@@ -111,7 +112,7 @@ async function markFailed(receiptId: string, message: string): Promise<void> {
   const [row] = await db.value
     .update(receipts)
     .set({ status: "failed", error: message, updatedAt: new Date() })
-    .where(eq(receipts.id, receiptId))
+    .where(and(eq(receipts.id, receiptId), eq(receipts.status, "processing")))
     .returning({ userId: receipts.userId })
   if (row) {
     publishToUser(row.userId, {
@@ -240,6 +241,13 @@ async function processJob(job: ReceiptJob): Promise<void> {
         receiptId: receipt.id,
       })
     }
+    const repeats = dropOverlapRepeats(candidate)
+    if (repeats > 0) {
+      logger.debug("Dropped lines repeated in overlapping parts", {
+        receiptId: receipt.id,
+        repeats,
+      })
+    }
     const mismatch = totalsMismatch(candidate)
     if (mismatch && attempt === 0 && candidate.docType === "receipt") {
       extraction = candidate // keep as fallback
@@ -267,7 +275,9 @@ async function processJob(job: ReceiptJob): Promise<void> {
   }
 
   const draft = await resolveDraft(db, ctx, extraction)
-  await db
+  // Only if still ours: pages added meanwhile re-queue the scan, and that
+  // newer run must not be overwritten by this (stale) result.
+  const [saved] = await db
     .update(receipts)
     .set({
       status: "ready",
@@ -280,7 +290,14 @@ async function processJob(job: ReceiptJob): Promise<void> {
       durationMs: Date.now() - started,
       updatedAt: new Date(),
     })
-    .where(eq(receipts.id, receipt.id))
+    .where(and(eq(receipts.id, receipt.id), eq(receipts.status, "processing")))
+    .returning({ id: receipts.id })
+  if (!saved) {
+    logger.info("Scan changed while reading; result dropped", {
+      receiptId: receipt.id,
+    })
+    return
+  }
 
   logger.info("Scan ready", {
     receiptId: receipt.id,

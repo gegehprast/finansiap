@@ -8,6 +8,7 @@ import { authMiddleware } from "@/middlewares/auth.middleware"
 import { inferenceStatus } from "@/services/inference/ollama"
 import {
   ApplyBalancesSchema,
+  addReceiptPages,
   applyBalances,
   createReceipt,
   deleteReceipt,
@@ -84,6 +85,41 @@ createRoute("POST", "/api/receipts")
     })
     if (receipt.isErr()) return fail(res, receipt.error)
     return res.created(receipt.value)
+  })
+
+/**
+ * POST /api/receipts/:id/pages — multipart/form-data:
+ *   files[]  the next part(s) of a long receipt
+ *   tz       IANA timezone of the device
+ */
+createRoute("POST", "/api/receipts/:id/pages")
+  .openapi({
+    operationId: "addReceiptPages",
+    summary: "Add the next part of a long receipt and read it again",
+    tags: ["Scans"],
+  })
+  .security()
+  .middlewares(authMiddleware())
+  .response(ReceiptSchema)
+  .handler(async ({ req, ctx, params, res }) => {
+    const userId = requireUserId(ctx)
+    const limited = await hitRateLimit("scan", userId, 60, 3600)
+    if (limited.isErr()) return fail(res, limited.error)
+    const form = await req.formData().catch(() => null)
+    if (!form)
+      return fail(res, new ValidationError("Expected multipart/form-data"))
+    const files = form
+      .getAll("files")
+      .filter((f): f is File => f instanceof File && f.size > 0)
+    const tz = form.get("tz")
+    const receipt = await addReceiptPages(
+      userId,
+      params.id,
+      files,
+      typeof tz === "string" && tz ? tz : null,
+    )
+    if (receipt.isErr()) return fail(res, receipt.error)
+    return res.ok(receipt.value)
   })
 
 createRoute("GET", "/api/receipts")

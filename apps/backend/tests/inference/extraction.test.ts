@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { normalizeName } from "@/services/counterparties"
 import {
+  dropOverlapRepeats,
   ExtractionSchema,
   fixThousandsSeparators,
   taxIncludedInItems,
@@ -186,6 +187,33 @@ describe("fixThousandsSeparators", () => {
       ],
     })
     expect(taxIncludedInItems(onTop)).toBe(false)
+  })
+
+  test("drops lines repeated where receipt parts overlap", () => {
+    const x = extraction({
+      currency: "IDR",
+      total: 60000,
+      items: [
+        { name: "Teh", total: 10000 },
+        { name: "Roti", total: 20000 },
+        { name: "Roti", total: 20000 }, // overlap
+        { name: "Susu", total: 30000 },
+      ],
+    })
+    expect(dropOverlapRepeats(x)).toBe(1)
+    expect(x.items.map((i) => i.name)).toEqual(["Teh", "Roti", "Susu"])
+    // A real second line of the same thing balances already: kept.
+    const real = extraction({
+      currency: "IDR",
+      total: 80000,
+      items: [
+        { name: "Roti", total: 20000 },
+        { name: "Roti", total: 20000 },
+        { name: "Susu", total: 40000 },
+      ],
+    })
+    expect(dropOverlapRepeats(real)).toBe(0)
+    expect(real.items).toHaveLength(3)
   })
 
   test("leaves correct IDR and cent currencies alone", () => {

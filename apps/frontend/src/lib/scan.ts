@@ -14,6 +14,13 @@ const MAX_EDGE = 1600
 const MAX_TALL_EDGE = 2400 // long receipts keep more height
 const MAX_PIXELS = 1_600_000
 const MAX_PDF_PAGES = 4
+/** Pages per scan (the server's limit). */
+export const MAX_SCAN_PAGES = 6
+/** Taller than this (height / width) is cut into strips. */
+const STRIP_ASPECT = 2.2
+/** Strip width: enough for receipt text, small enough to fit 1.6 MP strips. */
+const STRIP_WIDTH = 1200
+const MAX_STRIPS = 4
 
 async function loadImage(file: Blob): Promise<ImageBitmap | HTMLImageElement> {
   if ("createImageBitmap" in window) {
@@ -47,28 +54,148 @@ function canvasToJpeg(
   })
 }
 
-export async function compressImage(file: Blob): Promise<File> {
+/**
+ * Find a receipt (bright paper) in a photo and return its bounds, or null
+ * when there's no clear paper on a darker background (screenshots, documents
+ * that fill the frame). Works on a small grayscale copy, so it's cheap.
+ */
+function paperBounds(
+  img: ImageBitmap | HTMLImageElement,
+): { x: number; y: number; w: number; h: number } | null {
+  const W = 160
+  const H = Math.max(1, Math.round((img.height / img.width) * W))
+  const c = document.createElement("canvas")
+  c.width = W
+  c.height = H
+  const ctx = c.getContext("2d", { willReadFrequently: true })
+  if (!ctx) return null
+  ctx.drawImage(img, 0, 0, W, H)
+  const px = ctx.getImageData(0, 0, W, H).data
+  const bright = (x: number, y: number) => {
+    const o = (y * W + x) * 4
+    return (
+      0.299 * (px[o] ?? 0) +
+        0.587 * (px[o + 1] ?? 0) +
+        0.114 * (px[o + 2] ?? 0) >
+      165
+    )
+  }
+  /** Longest run of indices whose bright share is above `min`. */
+  const run = (shares: number[], min: number) => {
+    let best = { from: 0, to: -1 }
+    let start = -1
+    shares.forEach((v, i) => {
+      if (v >= min) {
+        if (start < 0) start = i
+        if (i - start > best.to - best.from) best = { from: start, to: i }
+      } else start = -1
+    })
+    return best
+  }
+  const cols = Array.from({ length: W }, (_, x) => {
+    let n = 0
+    for (let y = 0; y < H; y++) if (bright(x, y)) n++
+    return n / H
+  })
+  const cx = run(cols, 0.45)
+  const rows = Array.from({ length: H }, (_, y) => {
+    let n = 0
+    for (let x = cx.from; x <= cx.to; x++) if (bright(x, y)) n++
+    return n / Math.max(1, cx.to - cx.from + 1)
+  })
+  const cy = run(rows, 0.5)
+  const fw = (cx.to - cx.from + 1) / W
+  const fh = (cy.to - cy.from + 1) / H
+  // Only crop when the paper is clearly a part of the frame.
+  if (fw < 0.2 || fh < 0.3 || (fw > 0.85 && fh > 0.85)) return null
+  const sx = img.width / W
+  const sy = img.height / H
+  const mx = 0.03 * img.width
+  const my = 0.02 * img.height
+  const x = Math.max(0, cx.from * sx - mx)
+  const y = Math.max(0, cy.from * sy - my)
+  return {
+    x,
+    y,
+    w: Math.min(img.width - x, (cx.to + 1) * sx + mx - x),
+    h: Math.min(img.height - y, (cy.to + 1) * sy + my - y),
+  }
+}
+
+/**
+ * Prepare a photo for reading. A receipt photographed on a table is cropped
+ * to the paper; anything much taller than wide (long receipts, long
+ * screenshots) is cut into overlapping strips so the text stays sharp
+ * instead of shrinking the whole image to ~1.6 MP. Returns 1..maxStrips files.
+ */
+export async function prepareImage(
+  file: Blob,
+  maxStrips = MAX_STRIPS,
+): Promise<File[]> {
   const img = await loadImage(file)
-  const w = img.width
-  const h = img.height
-  const tall = h > w * 1.6
+  try {
+    const crop = paperBounds(img) ?? {
+      x: 0,
+      y: 0,
+      w: img.width,
+      h: img.height,
+    }
+    if (crop.h / crop.w <= STRIP_ASPECT || maxStrips < 2)
+      return [await drawRegion(img, crop)]
+
+    let width = Math.min(crop.w, STRIP_WIDTH)
+    for (;;) {
+      const scale = width / crop.w
+      const stripH = Math.floor(MAX_PIXELS / width)
+      const overlap = Math.round(stripH * 0.08)
+      const total = crop.h * scale
+      const n = Math.max(1, Math.ceil((total - overlap) / (stripH - overlap)))
+      if (n <= maxStrips || width < 500) {
+        const out: File[] = []
+        for (let i = 0; i < n; i++) {
+          const top = Math.min(
+            i * (stripH - overlap),
+            Math.max(0, total - stripH),
+          )
+          const h = Math.min(stripH, total - top)
+          out.push(
+            await drawRegion(img, {
+              x: crop.x,
+              y: crop.y + top / scale,
+              w: crop.w,
+              h: h / scale,
+            }),
+          )
+        }
+        return out
+      }
+      width = Math.round(width * 0.85)
+    }
+  } finally {
+    if ("close" in img) img.close()
+  }
+}
+
+/** Draw a region of the image, scaled to fit the size limits, as a JPEG. */
+async function drawRegion(
+  img: ImageBitmap | HTMLImageElement,
+  r: { x: number; y: number; w: number; h: number },
+): Promise<File> {
+  const tall = r.h > r.w * 1.6
   const limit = tall ? MAX_TALL_EDGE : MAX_EDGE
-  // Also cap total pixels: the model's image encoder needs GPU memory (and
-  // tokens) in proportion to pixel count. ~1.6 MP keeps receipt text legible.
   const scale = Math.min(
     1,
-    limit / Math.max(w, h),
-    Math.sqrt(MAX_PIXELS / (w * h)),
+    limit / Math.max(r.w, r.h),
+    Math.sqrt(MAX_PIXELS / (r.w * r.h)),
   )
   const canvas = document.createElement("canvas")
-  canvas.width = Math.round(w * scale)
-  canvas.height = Math.round(h * scale)
+  canvas.width = Math.max(1, Math.round(r.w * scale))
+  canvas.height = Math.max(1, Math.round(r.h * scale))
   const ctx = canvas.getContext("2d")
   if (!ctx) throw new Error("Canvas not available")
   ctx.fillStyle = "#fff"
   ctx.fillRect(0, 0, canvas.width, canvas.height)
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-  if ("close" in img) img.close()
+  ctx.drawImage(img, r.x, r.y, r.w, r.h, 0, 0, canvas.width, canvas.height)
   const blob = await canvasToJpeg(canvas)
   return new File([blob], "scan.jpg", { type: "image/jpeg" })
 }
@@ -137,6 +264,11 @@ export async function uploadScan(input: ScanInput): Promise<Receipt> {
   let originalName: string | null = null
   let originalMime: string | null = null
 
+  const fileCount = (input.files ?? []).length
+  const stripsEach = Math.max(
+    1,
+    Math.floor(MAX_SCAN_PAGES / Math.max(1, fileCount)),
+  )
   for (const file of input.files ?? []) {
     originalName ??= file.name
     originalMime ??= file.type
@@ -151,7 +283,9 @@ export async function uploadScan(input: ScanInput): Promise<Receipt> {
       file.type.startsWith("image/") ||
       /\.(jpe?g|png|webp|heic|heif|gif)$/i.test(file.name)
     ) {
-      images.push(await compressImage(file))
+      images.push(
+        ...(await prepareImage(file, Math.min(MAX_STRIPS, stripsEach))),
+      )
     } else if (
       file.type.startsWith("text/") ||
       /\.(txt|eml|html?)$/i.test(file.name)
@@ -170,7 +304,7 @@ export async function uploadScan(input: ScanInput): Promise<Receipt> {
   }
   if (input.text?.trim()) texts.push(input.text.trim())
 
-  for (const img of images.slice(0, 6)) form.append("files", img)
+  for (const img of images.slice(0, MAX_SCAN_PAGES)) form.append("files", img)
   if (texts.length) form.set("text", texts.join("\n\n"))
   form.set("source", input.source)
   form.set("tz", timeZone)
@@ -191,6 +325,40 @@ export async function uploadScan(input: ScanInput): Promise<Receipt> {
       body.details.receiptId,
       body.details.scannedAt ?? "",
     )
+  }
+  if (!res.ok)
+    throw new ApiError(res.status, body.message ?? "Upload failed", body.code)
+  return body
+}
+
+/**
+ * Add the next part(s) of a long receipt to an existing scan. The server
+ * reads it again with all parts.
+ */
+export async function addScanPages(
+  receipt: Pick<Receipt, "id" | "pageCount">,
+  files: File[],
+): Promise<Receipt> {
+  const room = MAX_SCAN_PAGES - receipt.pageCount
+  if (room <= 0)
+    throw new Error(`A scan can have at most ${MAX_SCAN_PAGES} parts`)
+  const images: File[] = []
+  for (const file of files) {
+    if (images.length >= room) break
+    images.push(
+      ...(await prepareImage(file, Math.min(MAX_STRIPS, room - images.length))),
+    )
+  }
+  const form = new FormData()
+  for (const img of images.slice(0, room)) form.append("files", img)
+  form.set("tz", timeZone)
+  const res = await authFetch(`/api/receipts/${receipt.id}/pages`, {
+    method: "POST",
+    body: form,
+  })
+  const body = (await res.json().catch(() => ({}))) as Receipt & {
+    message?: string
+    code?: string
   }
   if (!res.ok)
     throw new ApiError(res.status, body.message ?? "Upload failed", body.code)

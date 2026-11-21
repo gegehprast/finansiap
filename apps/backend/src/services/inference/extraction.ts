@@ -348,6 +348,33 @@ function scaleAll(x: Extraction): void {
 }
 
 /**
+ * Parts of a long receipt overlap, and the model sometimes lists the lines
+ * in the overlap twice. If the items add up to more than the total and
+ * dropping exact repeats (same name and line total) makes them match it,
+ * the repeats were overlap: drop them. Real repeated purchases survive,
+ * because dropping them wouldn't balance. Returns how many were dropped.
+ */
+export function dropOverlapRepeats(x: Extraction): number {
+  if (x.total === null || x.items.length < 2) return 0
+  const mismatch = totalsMismatch(x)
+  if (!mismatch || mismatch.expected <= mismatch.got) return 0
+  const seen = new Set<string>()
+  const kept: typeof x.items = []
+  for (const item of x.items) {
+    const key = `${item.name.trim().toLowerCase()}|${item.total}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    kept.push(item)
+  }
+  const dropped = x.items.length - kept.length
+  if (dropped === 0) return 0
+  const candidate = { ...x, items: kept }
+  if (totalsMismatch(candidate)) return 0
+  x.items = kept
+  return dropped
+}
+
+/**
  * Tax already inside the item prices (Indonesian minimarkets print
  * "DPP= 12,716 PPN= 1,526" under a total that already includes it). True
  * when the items match the total without the tax and not with it.

@@ -5695,6 +5695,71 @@
         }
       }
     },
+    "/api/receipts/{id}/pages": {
+      "post": {
+        "operationId": "addReceiptPages",
+        "summary": "Add the next part of a long receipt and read it again",
+        "tags": [
+          "Scans"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - Authentication required or failed",
+            "content": {
+              "application/json": {
+                "example": {
+                  "message": "Authentication required",
+                  "code": "UNAUTHORIZED"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error - Unexpected server error",
+            "content": {
+              "application/json": {
+                "example": {
+                  "message": "Internal server error",
+                  "code": "INTERNAL_ERROR",
+                  "details": "Stack trace or error details for debugging"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/receipts/{id}": {
       "get": {
         "operationId": "getReceipt",
@@ -7725,7 +7790,7 @@
           },
           "timestamp": {
             "type": "string",
-            "example": "2026-11-21T17:08:26.116Z"
+            "example": "2026-11-21T17:21:15.273Z"
           },
           "uptime": {
             "type": "number",

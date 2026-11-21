@@ -879,6 +879,49 @@ describe("scans", () => {
     await api(admin, "POST", `/api/receipts/${up.id}/discard`)
   })
 
+  test("long receipt: add the next part to a scan", async () => {
+    // 1x1 PNGs that differ in one byte, so each upload is a new file.
+    const png = (n: number) => {
+      const bytes = Uint8Array.from(
+        atob(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+        ),
+        (c) => c.charCodeAt(0),
+      )
+      return new File([bytes, new Uint8Array([n])], `p${n}.png`, {
+        type: "image/png",
+      })
+    }
+    const headers = { authorization: `Bearer ${admin}` }
+    const fd = new FormData()
+    fd.append("files", png(1))
+    fd.set("source", "camera")
+    const created = (await (
+      await fetch(`${BASE}/api/receipts`, { method: "POST", headers, body: fd })
+    ).json()) as J
+    expect(created.pageCount).toBe(1)
+
+    const add = (files: File[], token = admin) => {
+      const f = new FormData()
+      for (const file of files) f.append("files", file)
+      return fetch(`${BASE}/api/receipts/${created.id}/pages`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+        body: f,
+      })
+    }
+    const res = await add([png(2), png(3)])
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as J
+    expect(body.pageCount).toBe(3)
+    expect(body.status).toBe("queued")
+    // Over the 6-part limit, nothing, someone else's scan.
+    expect((await add([png(4), png(5), png(6), png(7)])).status).toBe(400)
+    expect((await add([])).status).toBe(400)
+    expect((await add([png(8)], member)).status).toBe(404)
+    await api(admin, "POST", `/api/receipts/${created.id}/discard`)
+  })
+
   test("rejects non-image files", async () => {
     const fd = new FormData()
     fd.set(

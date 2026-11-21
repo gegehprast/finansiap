@@ -1,5 +1,11 @@
-import { AlertTriangle, Check, FileText, RotateCw } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import {
+  AlertTriangle,
+  Check,
+  FileText,
+  ImagePlus,
+  RotateCw,
+} from "lucide-react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useUi } from "@/components/app-state"
 import { ReceiptImage } from "@/components/ReceiptImage"
 import { initialFromDraft, TxForm } from "@/components/TxForm"
@@ -21,6 +27,7 @@ import {
   useSaveTransactions,
   useWallets,
 } from "@/lib/queries"
+import { addScanPages, MAX_SCAN_PAGES } from "@/lib/scan"
 
 /**
  * Review a scan. While the model is reading, shows progress (closing is fine —
@@ -161,15 +168,66 @@ function ScanHeader({ receipt }: { receipt: Receipt }) {
           className="w-full"
         />
       ))}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
         <span className="text-[12px] text-faint">
           {receipt.durationMs
             ? `Read in ${(receipt.durationMs / 1000).toFixed(1)}s`
             : ""}
+          {receipt.pageCount > 1 ? ` · ${receipt.pageCount} parts` : ""}
         </span>
-        <RereadButton receipt={receipt} />
+        <span className="flex">
+          <AddPartButton receipt={receipt} />
+          <RereadButton receipt={receipt} />
+        </span>
       </div>
     </div>
+  )
+}
+
+/**
+ * Long receipt that didn't fit in one photo: add the next part to this scan.
+ * The whole scan is read again with every part (a saved one becomes a draft
+ * to Replace, as with "Read again").
+ */
+function AddPartButton({ receipt }: { receipt: Receipt }) {
+  const toast = useToast()
+  const input = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  if (receipt.status === "discarded" || receipt.pageCount >= MAX_SCAN_PAGES)
+    return null
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={async (e) => {
+          const files = Array.from(e.target.files ?? [])
+          e.target.value = ""
+          if (!files.length) return
+          setBusy(true)
+          try {
+            await addScanPages(receipt, files)
+            toast.show("Added. Reading all parts…")
+          } catch (err) {
+            toast.show(errorMessage(err), { tone: "error" })
+          } finally {
+            setBusy(false)
+          }
+        }}
+      />
+      <Button
+        size="sm"
+        variant="ghost"
+        className="w-auto"
+        loading={busy}
+        onClick={() => input.current?.click()}
+      >
+        <ImagePlus className="size-4" /> Next part
+      </Button>
+    </>
   )
 }
 
@@ -221,6 +279,9 @@ function Pending({
         </p>
         <p className="mt-1 text-sm text-muted">
           Usually 10–20 seconds. You can close this — it keeps going.
+          {receipt.pageCount > 0
+            ? " Long receipt? Add the rest with Next part."
+            : ""}
         </p>
       </div>
       <div className="flex gap-2">

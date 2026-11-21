@@ -364,6 +364,101 @@ export async function retryReceipt(
   return ok(toReceiptDto(updated.value))
 }
 
+/**
+ * Add pages to a scan (the next part of a long receipt) and read it again
+ * with all of them. Works while it is queued or being read (that run's
+ * result is dropped) and after it was saved (the new reading is a draft,
+ * like "Read again").
+ */
+export async function addReceiptPages(
+  userId: string,
+  id: string,
+  files: File[],
+  timezone: string | null,
+): Promise<Result<ReceiptDto, AppError>> {
+  const r = await ownReceipt(userId, id)
+  if (r.isErr()) return err(r.error)
+  if (files.length === 0) return err(new ValidationError("Add a photo"))
+  if (r.value.imagePaths.length === 0 && r.value.textContent) {
+    return err(new ValidationError("This scan is text; start a new photo scan"))
+  }
+  if (r.value.imagePaths.length + files.length > MAX_PAGES) {
+    return err(new ValidationError(`At most ${MAX_PAGES} parts per scan`))
+  }
+  const buffers: Array<{ data: Uint8Array; mime: string }> = []
+  for (const f of files) {
+    if (!ALLOWED_IMAGE_TYPES.has(f.type)) {
+      return err(
+        new ValidationError(`Unsupported file type ${f.type || "unknown"}`),
+      )
+    }
+    if (f.size > config.MAX_UPLOAD_BYTES) {
+      return err(new ValidationError("File too large"))
+    }
+    buffers.push({ data: new Uint8Array(await f.arrayBuffer()), mime: f.type })
+  }
+  const added: string[] = []
+  try {
+    for (const [i, b] of buffers.entries()) {
+      added.push(
+        await saveFile(
+          userId,
+          `${sha256([b.data]).slice(0, 16)}-${Date.now()}-p${r.value.imagePaths.length + i}.${extensionFor(b.mime)}`,
+          b.data,
+        ),
+      )
+    }
+  } catch (error) {
+    await deleteFiles(added)
+    logger.error("Failed to store page", { error: String(error) })
+    return err(new ValidationError("Could not store the file"))
+  }
+
+  const updated = await dbTry(async (db) => {
+    // Forget transactions that were deleted, as "Read again" does.
+    const linked = r.value.transactionIds.length
+      ? await db
+          .select({ id: transactions.id })
+          .from(transactions)
+          .where(
+            and(
+              inArray(transactions.id, r.value.transactionIds),
+              isNull(transactions.deletedAt),
+            ),
+          )
+      : []
+    const imagePaths = [...r.value.imagePaths, ...added]
+    const [row] = await db
+      .update(receipts)
+      .set({
+        imagePaths,
+        fileHash: sha256([r.value.fileHash ?? "", ...added]),
+        fileSize:
+          (r.value.fileSize ?? 0) +
+          buffers.reduce((s, b) => s + b.data.byteLength, 0),
+        status: "queued",
+        error: null,
+        attempts: 0,
+        transactionIds: r.value.transactionIds.filter((tid) =>
+          linked.some((t) => t.id === tid),
+        ),
+        updatedAt: new Date(),
+      })
+      .where(eq(receipts.id, id))
+      .returning()
+    if (!row) throw new NotFoundError("Scan not found")
+    return row
+  }, "Failed to add the page")
+  if (updated.isErr()) {
+    await deleteFiles(added)
+    return err(updated.error)
+  }
+  await enqueue({ receiptId: id, timezone })
+  publishToUser(userId, { type: "receipt", receiptId: id, status: "queued" })
+  publishToUser(userId, { type: "changed", scopes: ["receipts"] })
+  return ok(toReceiptDto(updated.value))
+}
+
 export async function discardReceipt(
   userId: string,
   id: string,
