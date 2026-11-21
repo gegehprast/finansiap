@@ -1,5 +1,9 @@
 import type { DbOrTx } from "@/db/try"
-import { matchCounterparty, normalizeName } from "@/services/counterparties"
+import {
+  matchCounterparty,
+  normalizeName,
+  trustedCategory,
+} from "@/services/counterparties"
 import type { DraftTx, ResolveContext } from "@/services/inference/resolve"
 
 /**
@@ -189,7 +193,9 @@ export async function quickParse(
   const pool = ctx.categories.filter(
     (c) => c.kind === (kind === "income" ? "income" : "expense"),
   )
-  let categoryId: string | null = cp?.defaultCategoryId ?? null
+  // Quick add has no model: a trusted memory first, then the words typed,
+  // then an unconfirmed memory.
+  let categoryId: string | null = trustedCategory(cp)
   let categoryWordIdx = -1
   if (!categoryId && kind !== "transfer") {
     rest.forEach((word, i) => {
@@ -214,6 +220,8 @@ export async function quickParse(
       }
     })
   }
+  if (!categoryId && kind !== "transfer")
+    categoryId = cp?.defaultCategoryId ?? null
   const description = rest
     .filter((_, i) => i !== categoryWordIdx)
     .join(" ")

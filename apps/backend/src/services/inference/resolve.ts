@@ -11,6 +11,7 @@ import { z } from "zod"
 import {
   accounts,
   assets,
+  type Counterparty,
   categories,
   postings,
   transactions,
@@ -19,7 +20,11 @@ import {
 } from "@/db/schemas"
 import type { DbOrTx } from "@/db/try"
 import { walletRoles } from "@/services/access"
-import { matchCounterparty, normalizeName } from "@/services/counterparties"
+import {
+  matchCounterparty,
+  normalizeName,
+  trustedCategory,
+} from "@/services/counterparties"
 import { balancesByAccount } from "@/services/wallets"
 import { type Extraction, totalsMismatch } from "./extraction"
 import type { PromptContext } from "./prompt"
@@ -328,22 +333,25 @@ function bestWalletByName(
 }
 
 /**
- * The category this merchant was last saved with wins over the model's guess
- * (it reflects how the user files things). When the two disagree, flag it so
- * the review shows "check" instead of silently keeping one.
+ * A merchant's remembered category wins over the model's guess once two saves
+ * agreed on it (it reflects how the user files things). Before that the
+ * model's guess wins, and the unconfirmed memory is only a fallback. Any
+ * disagreement is flagged so the review shows "check".
  */
 function pickCategory(
   ctx: ResolveContext,
-  cp: { defaultCategoryId: string | null } | null,
+  cp: Counterparty | null,
   guess: string | null,
   kind: "expense" | "income",
   flags: Set<string>,
 ): string | null {
   const guessed = categoryByGuess(ctx, guess, kind)
-  const learned = cp?.defaultCategoryId ?? null
-  if (!learned && !guessed) flags.add("categoryId")
-  if (learned && guessed && learned !== guessed) flags.add("categoryId")
-  return learned ?? guessed
+  const trusted = trustedCategory(cp)
+  const remembered = cp?.defaultCategoryId ?? null
+  const pick = trusted ?? guessed ?? remembered
+  if (!pick) flags.add("categoryId")
+  if (remembered && guessed && remembered !== guessed) flags.add("categoryId")
+  return pick
 }
 
 function categoryByGuess(

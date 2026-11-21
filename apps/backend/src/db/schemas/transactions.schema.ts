@@ -71,6 +71,14 @@ export const counterparties = pgTable(
     defaultAccountId: foreignId("default_account_id", () => accounts.id, {
       onDelete: "set null",
     }),
+    /**
+     * How many saved transactions in a row agreed on defaultCategoryId. The
+     * category is only trusted over the model's guess from 2 on, so one
+     * unnoticed mistake isn't repeated forever.
+     */
+    categoryConfirmations: integer("category_confirmations")
+      .notNull()
+      .default(1),
     useCount: integer("use_count").notNull().default(0),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     ...timestamps(),

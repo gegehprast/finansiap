@@ -417,6 +417,7 @@ export async function createTransactionInTx(
           ? input.accountId
           : null,
       rawAlias: input.counterpartyRaw,
+      isNew: true,
     })
   }
 

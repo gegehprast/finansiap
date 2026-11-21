@@ -59,6 +59,16 @@ export async function matchCounterparty(
   return null
 }
 
+/** Saves that must agree before a remembered category beats the model. */
+export const TRUSTED_CONFIRMATIONS = 2
+
+/** The remembered category, if enough saves agreed on it to trust it. */
+export function trustedCategory(cp: Counterparty | null): string | null {
+  return cp && cp.categoryConfirmations >= TRUSTED_CONFIRMATIONS
+    ? cp.defaultCategoryId
+    : null
+}
+
 /**
  * Get-or-create a counterparty by display name and learn from this use:
  * remembers the raw alias, default category and default account.
@@ -71,6 +81,8 @@ export async function upsertCounterparty(
     categoryId?: string | null
     accountId?: string | null
     rawAlias?: string | null
+    /** A new transaction (counts as a confirmation); edits only correct. */
+    isNew?: boolean
   },
 ): Promise<string> {
   const display = name.trim()
@@ -83,11 +95,21 @@ export async function upsertCounterparty(
     if (display.toLowerCase() !== existing.name.toLowerCase()) {
       aliases.add(display.toLowerCase())
     }
+    // Same category again: one more confirmation (only for new transactions,
+    // so re-saving one transaction doesn't count twice). Different: start over.
+    const category = learn.categoryId ?? null
+    const confirmations =
+      category === null
+        ? existing.categoryConfirmations
+        : category === existing.defaultCategoryId
+          ? existing.categoryConfirmations + (learn.isNew ? 1 : 0)
+          : 1
     await db
       .update(counterparties)
       .set({
         aliases: [...aliases].slice(0, 50),
-        defaultCategoryId: learn.categoryId ?? existing.defaultCategoryId,
+        defaultCategoryId: category ?? existing.defaultCategoryId,
+        categoryConfirmations: confirmations,
         defaultAccountId: learn.accountId ?? existing.defaultAccountId,
         useCount: sql`${counterparties.useCount} + 1`,
         lastUsedAt: new Date(),
@@ -104,6 +126,7 @@ export async function upsertCounterparty(
       name: display,
       aliases: alias && alias !== display.toLowerCase() ? [alias] : [],
       defaultCategoryId: learn.categoryId ?? null,
+      categoryConfirmations: 1,
       defaultAccountId: learn.accountId ?? null,
       useCount: 1,
       lastUsedAt: new Date(),

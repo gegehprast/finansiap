@@ -1,0 +1,1 @@
+ALTER TABLE "counterparties" ADD COLUMN "category_confirmations" integer DEFAULT 1 NOT NULL;

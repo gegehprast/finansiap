@@ -387,6 +387,48 @@ describe("wallets and transactions", () => {
     expect(draft.data.draft.amount).toBe("30000")
   })
 
+  test("a remembered category is trusted only after two saves agree", async () => {
+    const cats = (await api(admin, "GET", "/api/categories")).data as J[]
+    const shopping = cats.find((c) => c.name === "Shopping").id
+    const groceries = cats.find((c) => c.name === "Groceries").id
+    const save = (categoryId: string) =>
+      api(admin, "POST", "/api/transactions", {
+        kind: "expense",
+        accountId: bca.accounts[0].id,
+        amount: "10000",
+        counterparty: "Warung Sari",
+        categoryId,
+      })
+    const guess = async () =>
+      (
+        await api(admin, "POST", "/api/quick-parse", {
+          text: "warung sari groceries 10k",
+        })
+      ).data.draft.categoryId
+
+    const first = await save(shopping)
+    // One save: what you type (or the model says) still wins.
+    expect(await guess()).toBe(groceries)
+    // Re-saving the same transaction is not a second confirmation.
+    await api(admin, "PUT", `/api/transactions/${first.data.id}`, {
+      kind: "expense",
+      accountId: bca.accounts[0].id,
+      amount: "12000",
+      counterparty: "Warung Sari",
+      categoryId: shopping,
+    })
+    expect(await guess()).toBe(groceries)
+    // A second transaction agreeing: now the memory wins.
+    await save(shopping)
+    expect(await guess()).toBe(shopping)
+    // A different category starts over.
+    await save(groceries)
+    const third = await api(admin, "POST", "/api/quick-parse", {
+      text: "warung sari 10k",
+    })
+    expect(third.data.draft.categoryId).toBe(groceries)
+  })
+
   test("quick parse: transfer and income", async () => {
     const t = (
       await api(admin, "POST", "/api/quick-parse", {
