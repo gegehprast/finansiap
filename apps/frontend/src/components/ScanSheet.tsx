@@ -137,11 +137,16 @@ function originOf(r: Receipt): TransactionInput["origin"] {
 function ScanHeader({ receipt }: { receipt: Receipt }) {
   if (receipt.pageCount === 0) {
     return receipt.textPreview ? (
-      <div className="flex gap-3 rounded-xl bg-surface p-3">
-        <FileText className="size-5 shrink-0 text-faint" />
-        <p className="font-mono text-[12px] whitespace-pre-wrap text-muted">
-          {receipt.textPreview}
-        </p>
+      <div className="space-y-2">
+        <div className="flex gap-3 rounded-xl bg-surface p-3">
+          <FileText className="size-5 shrink-0 text-faint" />
+          <p className="font-mono text-[12px] whitespace-pre-wrap text-muted">
+            {receipt.textPreview}
+          </p>
+        </div>
+        <div className="flex justify-end">
+          <RereadButton receipt={receipt} />
+        </div>
       </div>
     ) : null
   }
@@ -156,12 +161,43 @@ function ScanHeader({ receipt }: { receipt: Receipt }) {
           className="w-full"
         />
       ))}
-      {receipt.durationMs ? (
-        <p className="text-[12px] text-faint">
-          Read in {(receipt.durationMs / 1000).toFixed(1)}s
-        </p>
-      ) : null}
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[12px] text-faint">
+          {receipt.durationMs
+            ? `Read in ${(receipt.durationMs / 1000).toFixed(1)}s`
+            : ""}
+        </span>
+        <RereadButton receipt={receipt} />
+      </div>
     </div>
+  )
+}
+
+/** Run the model on the same pages again (after a bad read, or to test a prompt). */
+function RereadButton({ receipt }: { receipt: Receipt }) {
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  if (receipt.status === "queued" || receipt.status === "processing")
+    return null
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      className="w-auto"
+      loading={busy}
+      onClick={async () => {
+        setBusy(true)
+        try {
+          await receiptAction(receipt.id, "retry")
+        } catch (e) {
+          toast.show(errorMessage(e), { tone: "error" })
+        } finally {
+          setBusy(false)
+        }
+      }}
+    >
+      <RotateCw className="size-4" /> Read again
+    </Button>
   )
 }
 
@@ -299,19 +335,41 @@ function ReadyView({
     )
   }
   const tx = draft.transactions[0]
+  // A re-read of a scan that was already saved: confirming updates that
+  // transaction instead of adding a second one.
+  const existing =
+    receipt.transactionIds.length === 1 ? receipt.transactionIds[0] : undefined
   return (
-    <TxForm
-      key={receipt.id}
-      initial={initialFromDraft(tx ?? {})}
-      flags={tx?.flags}
-      warnings={[...draft.warnings, ...(tx?.warnings ?? [])]}
-      receiptId={receipt.id}
-      origin={originOf(receipt)}
-      scan
-      onSaved={onDone}
-      onDiscard={onDiscard}
-    />
+    <>
+      {existing ? (
+        <p className="rounded-xl bg-surface-2 px-3 py-2 text-sm text-muted">
+          New reading of a scan you already saved. Nothing changes until you tap
+          Replace; discarding keeps the saved transaction as it is.
+        </p>
+      ) : null}
+      <TxForm
+        key={`${receipt.id}:${receipt.updatedAt}`}
+        initial={initialFromDraft(tx ?? {})}
+        flags={tx?.flags}
+        warnings={[...draft.warnings, ...(tx?.warnings ?? [])]}
+        receiptId={receipt.id}
+        transactionId={existing}
+        origin={originOf(receipt)}
+        scan
+        onSaved={onDone}
+        onDiscard={
+          existing ? () => void keepSaved(receipt.id, onDone) : onDiscard
+        }
+        discardLabel={existing ? "Discard new reading (keep saved)" : undefined}
+        saveLabel={existing ? "Replace" : undefined}
+      />
+    </>
   )
+}
+
+async function keepSaved(receiptId: string, onDone: () => void) {
+  await receiptAction(receiptId, "done")
+  onDone()
 }
 
 // ---------------------------------------------------------------------------

@@ -43,7 +43,7 @@ import {
 import { type DbOrTx, dbTry, type Tx } from "@/db/try"
 import { assertAccountsEditable, canEdit, walletRoles } from "@/services/access"
 import { upsertCounterparty } from "@/services/counterparties"
-import { notifyWalletMembers } from "@/services/events"
+import { notifyWalletMembers, publishToUser } from "@/services/events"
 import { priceOnDay } from "@/services/prices"
 
 // ---------------------------------------------------------------------------
@@ -601,12 +601,18 @@ export async function updateTransaction(
           legs,
           occurredAt.toISOString().slice(0, 10),
         )
+        // Confirming a re-read scan into the transaction it already made.
+        if (input.receiptId) {
+          await linkReceipt(tx, userId, input.receiptId, transactionId)
+        }
         return [...new Set([...oldWallets, ...walletByAccount.values()])]
       }),
     "Failed to update transaction",
   )
   if (updated.isErr()) return err(updated.error)
   void notifyWalletMembers(updated.value, ["transactions", "wallets"])
+  if (input.receiptId)
+    publishToUser(userId, { type: "changed", scopes: ["receipts"] })
   return getTransaction(userId, transactionId)
 }
 

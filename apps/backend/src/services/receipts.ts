@@ -5,7 +5,7 @@ import {
   type TxOrigin,
   toDecimalString,
 } from "@finansiap/shared"
-import { and, desc, eq, inArray, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm"
 import { z } from "zod"
 import { config } from "@/config"
 import {
@@ -22,6 +22,7 @@ import {
   type Receipt,
   type ReceiptSource,
   receipts,
+  transactions,
 } from "@/db/schemas"
 import { dbTry } from "@/db/try"
 import { assertWalletRole } from "@/services/access"
@@ -328,12 +329,28 @@ export async function retryReceipt(
     return ok(toReceiptDto(r.value))
   }
   const updated = await dbTry(async (db) => {
+    // Re-reading a saved scan: forget transactions that were deleted since,
+    // so confirming the new reading updates the one that still exists.
+    const linked = r.value.transactionIds.length
+      ? await db
+          .select({ id: transactions.id })
+          .from(transactions)
+          .where(
+            and(
+              inArray(transactions.id, r.value.transactionIds),
+              isNull(transactions.deletedAt),
+            ),
+          )
+      : []
     const [row] = await db
       .update(receipts)
       .set({
         status: "queued",
         error: null,
         attempts: 0,
+        transactionIds: r.value.transactionIds.filter((id) =>
+          linked.some((t) => t.id === id),
+        ),
         updatedAt: new Date(),
       })
       .where(eq(receipts.id, id))

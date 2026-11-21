@@ -590,6 +590,59 @@ describe("scans", () => {
     ).toBe(200)
   })
 
+  test("re-reading a saved scan keeps the transaction until replaced", async () => {
+    const fd = new FormData()
+    fd.set("text", "SPBU TEST\nPERTALITE 20.000")
+    fd.set("source", "paste")
+    const up = (await (
+      await fetch(`${BASE}/api/receipts`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${admin}` },
+        body: fd,
+      })
+    ).json()) as J
+    const input = {
+      kind: "expense",
+      accountId: bca.accounts[0].id,
+      amount: "20",
+      counterparty: "SPBU",
+      receiptId: up.id,
+    }
+    const tx = await api(admin, "POST", "/api/transactions", input)
+    expect(tx.status).toBe(201)
+    let r = (await api(admin, "GET", `/api/receipts/${up.id}`)).data
+    expect(r.status).toBe("done")
+
+    // Read again: back in the queue, still linked, transaction untouched.
+    r = (await api(admin, "POST", `/api/receipts/${up.id}/retry`, {})).data
+    expect(r.status).toBe("queued")
+    expect(r.transactionIds).toEqual([tx.data.id])
+    const before = await api(admin, "GET", `/api/transactions/${tx.data.id}`)
+    expect(before.data.legs[0].amount).toBe("-20")
+
+    // Replace: update the same transaction from the new reading.
+    const replaced = await api(
+      admin,
+      "PUT",
+      `/api/transactions/${tx.data.id}`,
+      {
+        ...input,
+        amount: "20000",
+      },
+    )
+    expect(replaced.status).toBe(200)
+    expect(replaced.data.legs[0].amount).toBe("-20000")
+    r = (await api(admin, "GET", `/api/receipts/${up.id}`)).data
+    expect(r.status).toBe("done")
+    expect(r.transactionIds).toEqual([tx.data.id])
+
+    // Once the transaction is deleted, a re-read starts fresh.
+    await api(admin, "DELETE", `/api/transactions/${tx.data.id}`)
+    r = (await api(admin, "POST", `/api/receipts/${up.id}/retry`, {})).data
+    expect(r.transactionIds).toEqual([])
+    await api(admin, "POST", `/api/receipts/${up.id}/discard`)
+  })
+
   test("rejects non-image files", async () => {
     const fd = new FormData()
     fd.set(

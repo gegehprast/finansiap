@@ -1,10 +1,12 @@
-import { Check, Copy, Flag, Pencil, Trash2 } from "lucide-react"
+import { Check, Copy, Flag, Pencil, RotateCw, Trash2 } from "lucide-react"
+import { useState } from "react"
 import { useUi } from "@/components/app-state"
 import { ReceiptImage } from "@/components/ReceiptImage"
 import { Button, cx, Sheet, Spinner, useToast } from "@/components/ui"
 import { errorMessage } from "@/lib/api"
 import { dayLabel, money, timeLabel } from "@/lib/format"
 import {
+  receiptAction,
   useDeleteTransaction,
   useReceipt,
   useSetStatus,
@@ -19,6 +21,23 @@ export function TxDetailSheet() {
   const toast = useToast()
   const t = tx.data
   const receipt = useReceipt(t?.receiptId ?? null)
+  const [rereading, setRereading] = useState(false)
+
+  // Re-read the attached scan. The new reading opens as a draft; this
+  // transaction only changes if it's confirmed with Replace.
+  const reread = async () => {
+    if (!t?.receiptId) return
+    setRereading(true)
+    try {
+      await receiptAction(t.receiptId, "retry")
+      ui.closeDetail()
+      ui.openScan(t.receiptId)
+    } catch (e) {
+      toast.show(errorMessage(e), { tone: "error" })
+    } finally {
+      setRereading(false)
+    }
+  }
 
   const remove = async () => {
     if (!t) return
@@ -179,6 +198,16 @@ export function TxDetailSheet() {
                 />
               ))}
             </div>
+          ) : null}
+          {t.receiptId && t.canEdit && receipt.data ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              loading={rereading}
+              onClick={() => void reread()}
+            >
+              <RotateCw className="size-4" /> Read the receipt again
+            </Button>
           ) : null}
 
           {t.canEdit ? (

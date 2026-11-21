@@ -136,6 +136,9 @@ interface Props {
   autoFocusAmount?: boolean
   onSaved: (tx: Transaction) => void
   onDiscard?: () => void
+  discardLabel?: string
+  /** Label for the confirm button in scan mode. */
+  saveLabel?: string
 }
 
 const CATS_SHOWN = 3
@@ -162,6 +165,8 @@ export function TxForm({
   autoFocusAmount,
   onSaved,
   onDiscard,
+  discardLabel = "Discard scan",
+  saveLabel = "Save",
 }: Props) {
   const wallets = useWallets()
   const categories = useCategories()
@@ -687,7 +692,7 @@ export function TxForm({
               loading={save.isPending}
               onClick={() => void submit("needs_review")}
             >
-              Save &amp; flag
+              {saveLabel} &amp; flag
             </Button>
             <Button
               type="submit"
@@ -695,7 +700,7 @@ export function TxForm({
               className="flex-[1.4]"
               loading={save.isPending}
             >
-              Save
+              {saveLabel}
             </Button>
           </>
         ) : (
@@ -716,7 +721,7 @@ export function TxForm({
           onClick={onDiscard}
           className="mx-auto block text-sm text-muted hover:text-neg"
         >
-          Discard scan
+          {discardLabel}
         </button>
       ) : null}
     </form>
