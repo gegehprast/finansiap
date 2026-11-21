@@ -1,5 +1,6 @@
 import {
   CATEGORY_KINDS,
+  LINE_KINDS,
   TX_KINDS,
   TX_ORIGINS,
   TX_STATUSES,
@@ -160,6 +161,8 @@ export const lineItems = pgTable(
     transactionId: uuid("transaction_id")
       .notNull()
       .references(() => transactions.id, { onDelete: "cascade" }),
+    /** item | tax | service | tip | discount (see LINE_KINDS). */
+    kind: text("kind", { enum: LINE_KINDS }).notNull().default("item"),
     name: text("name").notNull(),
     quantity: numeric("quantity", { precision: 20, scale: 6 }),
     /** Line total, atomic units of the transaction's main asset. */

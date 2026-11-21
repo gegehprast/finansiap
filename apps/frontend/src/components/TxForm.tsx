@@ -1,3 +1,4 @@
+import type { LineKind } from "@finansiap/shared"
 import {
   AlertTriangle,
   ArrowDown,
@@ -57,7 +58,7 @@ export interface TxFormInitial {
   tags?: string[]
   status?: "confirmed" | "needs_review"
   reviewNote?: string | null
-  lineItems?: Array<{ name: string; quantity: string | null; amount: string }>
+  lineItems?: Line[]
   currency?: string | null
 }
 
@@ -113,6 +114,7 @@ export function initialFromTransaction(
     status: duplicate ? "confirmed" : t.status,
     reviewNote: duplicate ? null : t.reviewNote,
     lineItems: t.lineItems.map((i) => ({
+      kind: i.kind,
       name: i.name,
       quantity: i.quantity,
       amount: i.amount,
@@ -176,12 +178,17 @@ export function TxForm({
   const [note, setNote] = useState(initial.note ?? "")
   const [description, setDescription] = useState(initial.description ?? "")
   const [tags, setTags] = useState((initial.tags ?? []).join(" "))
-  const [items, setItems] = useState(initial.lineItems ?? [])
+  const [items, setItems] = useState<Line[]>(() =>
+    (initial.lineItems ?? []).filter((l) => (l.kind ?? "item") === "item"),
+  )
+  const [breakdown, setBreakdown] = useState<Breakdown>(() =>
+    breakdownFrom(initial.lineItems ?? []),
+  )
   const [flagForReview, setFlagForReview] = useState(
     initial.status === "needs_review",
   )
   const [reviewNote, setReviewNote] = useState(initial.reviewNote ?? "")
-  const [more, setMore] = useState(
+  const [moreOpen, setMore] = useState(
     Boolean(
       initial.fee ||
         initial.note ||
@@ -189,6 +196,8 @@ export function TxForm({
         (initial.lineItems?.length ?? 0) > 0,
     ),
   )
+  // Reviewing a scan should be scroll-only: every field is shown.
+  const more = scan || moreOpen
   const [error, setError] = useState<{
     field?: string
     message: string
@@ -220,7 +229,15 @@ export function TxForm({
     kind === "income" ? "income" : "expense",
   )
   const flagged = (f: string) => flags.includes(f)
-  const itemsSum = items.reduce((s, i) => s + (Number(i.amount) || 0), 0)
+  const hasLines =
+    items.length > 0 || BREAKDOWN.some(([k]) => breakdown[k].trim() !== "")
+  const linesTotal =
+    items.reduce((sum, i) => sum + (Number(i.amount) || 0), 0) +
+    BREAKDOWN.reduce(
+      (sum, [k]) =>
+        sum + (k === "discount" ? -1 : 1) * (Number(breakdown[k]) || 0),
+      0,
+    )
 
   const submit = async (status: "confirmed" | "needs_review") => {
     setError(null)
@@ -266,13 +283,24 @@ export function TxForm({
           : null,
       origin: origin ?? "manual",
       receiptId: receiptId ?? null,
-      lineItems: items
-        .filter((i) => i.name.trim() && i.amount.trim())
-        .map((i) => ({
-          name: i.name.trim(),
-          quantity: i.quantity || null,
-          amount: i.amount.trim(),
-        })),
+      lineItems: [
+        ...items
+          .filter((i) => i.name.trim() && i.amount.trim())
+          .map((i) => ({
+            kind: "item" as const,
+            name: i.name.trim(),
+            quantity: i.quantity || null,
+            amount: i.amount.trim(),
+          })),
+        ...BREAKDOWN.filter(([k]) => Number(breakdown[k]) > 0).map(
+          ([k, label]) => ({
+            kind: k,
+            name: label,
+            quantity: null,
+            amount: normalizeAmount(breakdown[k].trim()),
+          }),
+        ),
+      ],
     }
 
     try {
@@ -388,9 +416,10 @@ export function TxForm({
       {error?.field === "amount" ? (
         <p className="-mt-2 text-center text-sm text-neg">{error.message}</p>
       ) : null}
-      {items.length > 0 && Math.abs(itemsSum - Number(amount || 0)) > 0.009 ? (
-        <p className="-mt-2 text-center text-[13px] text-faint">
-          Items add up to {money(itemsSum, from?.assetCode ?? "")}
+      {hasLines && Math.abs(linesTotal - Number(amount || 0)) > 0.009 ? (
+        <p className="-mt-2 text-center text-[13px] text-warn">
+          Items, tax and charges add up to{" "}
+          {money(linesTotal, from?.assetCode ?? "")}
         </p>
       ) : null}
 
@@ -501,19 +530,53 @@ export function TxForm({
         />
       </Field>
 
-      <button
-        type="button"
-        onClick={() => setMore(!more)}
-        className="flex items-center gap-1 text-sm font-medium text-muted hover:text-ink"
-      >
-        <ChevronDown
-          className={cx("size-4 transition", more && "rotate-180")}
-        />
-        {more ? "Less" : "Fee, note, tags, items"}
-      </button>
+      {scan ? null : (
+        <button
+          type="button"
+          onClick={() => setMore(!moreOpen)}
+          className="flex items-center gap-1 text-sm font-medium text-muted hover:text-ink"
+        >
+          <ChevronDown
+            className={cx("size-4 transition", more && "rotate-180")}
+          />
+          {more ? "Less" : "Items, tax, fee, note, tags"}
+        </button>
+      )}
 
       {more ? (
         <div className="space-y-4">
+          {kind === "expense" || kind === "income" ? (
+            <>
+              <LineItems
+                items={items}
+                onChange={setItems}
+                code={from?.assetCode ?? ""}
+              />
+              <div>
+                <span className="mb-1 block text-[13px] font-medium text-muted">
+                  Included in the total
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  {BREAKDOWN.map(([k, label]) => (
+                    <Field
+                      key={k}
+                      label={k === "discount" ? "Discount (−)" : label}
+                    >
+                      <Input
+                        inputMode="decimal"
+                        value={breakdown[k]}
+                        onChange={(e) =>
+                          setBreakdown({ ...breakdown, [k]: e.target.value })
+                        }
+                        placeholder="0"
+                        className="num"
+                      />
+                    </Field>
+                  ))}
+                </div>
+              </div>
+            </>
+          ) : null}
           {kind !== "adjustment" ? (
             <Field
               label={`Fee${from ? ` (${from.assetCode})` : ""}`}
@@ -542,11 +605,6 @@ export function TxForm({
               autoComplete="off"
             />
           </Field>
-          <LineItems
-            items={items}
-            onChange={setItems}
-            code={from?.assetCode ?? ""}
-          />
         </div>
       ) : null}
 
@@ -743,21 +801,46 @@ function AccountPicker({
   )
 }
 
+/** A receipt line; kind defaults to "item". */
+export interface Line {
+  kind?: LineKind
+  name: string
+  quantity: string | null
+  amount: string
+}
+
+type BreakdownKind = Exclude<LineKind, "item">
+type Breakdown = Record<BreakdownKind, string>
+
+/** Breakdown fields (all included in the total; discount subtracts). */
+const BREAKDOWN: Array<[BreakdownKind, string]> = [
+  ["tax", "Tax"],
+  ["service", "Service charge"],
+  ["tip", "Tip"],
+  ["discount", "Discount"],
+]
+
+function breakdownFrom(lines: Line[]): Breakdown {
+  const out: Breakdown = { tax: "", service: "", tip: "", discount: "" }
+  for (const l of lines) {
+    if (l.kind && l.kind !== "item") {
+      out[l.kind] = String(Number(out[l.kind] || 0) + Number(l.amount || 0))
+    }
+  }
+  return out
+}
+
 function LineItems({
   items,
   onChange,
   code,
 }: {
-  items: Array<{ name: string; quantity: string | null; amount: string }>
-  onChange: (
-    items: Array<{ name: string; quantity: string | null; amount: string }>,
-  ) => void
+  items: Line[]
+  onChange: (items: Line[]) => void
   code: string
 }) {
-  const update = (
-    i: number,
-    patch: Partial<{ name: string; quantity: string | null; amount: string }>,
-  ) => onChange(items.map((it, idx) => (idx === i ? { ...it, ...patch } : it)))
+  const update = (i: number, patch: Partial<Line>) =>
+    onChange(items.map((it, idx) => (idx === i ? { ...it, ...patch } : it)))
   return (
     <div>
       <span className="mb-1 block text-[13px] font-medium text-muted">

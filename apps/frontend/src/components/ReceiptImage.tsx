@@ -7,10 +7,13 @@ export function ReceiptImage({
   receiptId,
   page = 0,
   className,
+  full,
 }: {
   receiptId: string
   page?: number
   className?: string
+  /** Show the whole page at its natural aspect ratio instead of a cropped tile. */
+  full?: boolean
 }) {
   const [url, setUrl] = useState<string | null>(null)
   const [missing, setMissing] = useState(false)
@@ -36,7 +39,13 @@ export function ReceiptImage({
   if (missing) return null
   if (!url)
     return (
-      <div className={cx("animate-pulse rounded-xl bg-surface-2", className)} />
+      <div
+        className={cx(
+          "animate-pulse rounded-xl bg-surface-2",
+          full && "aspect-[3/4] w-full",
+          className,
+        )}
+      />
     )
   return (
     <>
@@ -48,7 +57,11 @@ export function ReceiptImage({
         <img
           src={url}
           alt="Receipt"
-          className="h-full w-full object-cover object-top"
+          className={
+            full
+              ? "block h-auto w-full"
+              : "h-full w-full object-cover object-top"
+          }
         />
       </button>
       <Sheet open={zoom} onClose={() => setZoom(false)} title="Receipt" wide>

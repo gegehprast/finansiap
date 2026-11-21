@@ -82,3 +82,11 @@ export type AssetKind = (typeof ASSET_KINDS)[number]
 
 /** The system-wide pivot currency. All historical values are stored in it. */
 export const BASE_CURRENCY = "USD"
+
+/**
+ * Receipt lines. "item" lines are what was bought; the rest break down how
+ * the total was reached: total = items + tax + service + tip - discount.
+ * All amounts are stored positive; the kind gives the sign.
+ */
+export const LINE_KINDS = ["item", "tax", "service", "tip", "discount"] as const
+export type LineKind = (typeof LINE_KINDS)[number]

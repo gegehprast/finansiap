@@ -1,5 +1,7 @@
 import {
   DOC_TYPES,
+  LINE_KINDS,
+  type LineKind,
   parseAmount,
   TX_KINDS,
   toDecimalString,
@@ -42,6 +44,7 @@ export const DraftTxSchema = z.object({
   currency: z.string().nullable(),
   lineItems: z.array(
     z.object({
+      kind: z.enum(LINE_KINDS),
       name: z.string(),
       quantity: z.string().nullable(),
       amount: z.string(),
@@ -576,20 +579,27 @@ async function resolveReceipt(
     cp?.defaultCategoryId ?? categoryByGuess(ctx, x.categoryGuess, "expense")
   if (!categoryId) flags.add("categoryId")
 
-  const lineItems = x.items
+  const lineItems: DraftTx["lineItems"] = x.items
     .filter((i) => i.name && i.total !== null)
     .map((i) => ({
+      kind: "item" as const,
       name: i.name,
       quantity: i.quantity === null ? null : String(i.quantity),
       amount: fmt(i.total, decimals) ?? "0",
     }))
-
-  const noteParts = [
-    x.tax ? `Tax ${x.tax}` : null,
-    x.serviceCharge ? `Service ${x.serviceCharge}` : null,
-    x.tip ? `Tip ${x.tip}` : null,
-    x.discount ? `Discount ${Math.abs(x.discount)}` : null,
-  ].filter(Boolean)
+  // Tax / service / tip / discount become typed breakdown lines.
+  const breakdown: Array<[LineKind, string, number | null]> = [
+    ["tax", "Tax", x.tax],
+    ["service", "Service charge", x.serviceCharge],
+    ["tip", "Tip", x.tip],
+    ["discount", "Discount", x.discount],
+  ]
+  for (const [kind, name, value] of breakdown) {
+    const amount = value ? fmt(Math.abs(value), decimals) : null
+    if (amount && Number(amount) !== 0) {
+      lineItems.push({ kind, name, quantity: null, amount })
+    }
+  }
 
   return {
     kind: "expense",
@@ -598,7 +608,7 @@ async function resolveReceipt(
     counterpartyRaw: x.merchantRaw ?? merchant,
     categoryId,
     description: null,
-    note: noteParts.length ? noteParts.join(" · ") : null,
+    note: null,
     accountId: account?.id ?? null,
     amount: fmt(x.total, decimals),
     toAccountId: null,

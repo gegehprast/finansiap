@@ -62,44 +62,50 @@ export function ScanSheet() {
           <Spinner />
         </div>
       ) : (
-        <div className="space-y-4">
-          <ScanHeader receipt={r} />
-          {manual ? (
-            <TxForm
-              initial={{ kind: "expense" }}
-              receiptId={r.id}
-              origin={originOf(r)}
-              scan
-              autoFocusAmount
-              onSaved={() => ui.closeScan()}
-              onDiscard={() => void discard()}
-            />
-          ) : r.status === "queued" || r.status === "processing" ? (
-            <Pending
-              receipt={r}
-              onManual={() => setManual(true)}
-              onClose={ui.closeScan}
-            />
-          ) : r.status === "failed" ? (
-            <Failed
-              receipt={r}
-              onManual={() => setManual(true)}
-              onDiscard={() => void discard()}
-            />
-          ) : r.status === "done" ? (
-            <Done receipt={r} />
-          ) : r.status === "discarded" ? (
-            <p className="py-6 text-center text-muted">
-              This scan was discarded.
-            </p>
-          ) : r.draft ? (
-            <ReadyView
-              receipt={r}
-              draft={r.draft}
-              onDone={ui.closeScan}
-              onDiscard={() => void discard()}
-            />
-          ) : null}
+        // Scroll-only review: the receipt first (or beside the form on wide
+        // screens), then every field.
+        <div className="space-y-4 sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] sm:items-start sm:gap-5 sm:space-y-0">
+          <div className="sm:sticky sm:top-0">
+            <ScanHeader receipt={r} />
+          </div>
+          <div className="space-y-4">
+            {manual ? (
+              <TxForm
+                initial={{ kind: "expense" }}
+                receiptId={r.id}
+                origin={originOf(r)}
+                scan
+                autoFocusAmount
+                onSaved={() => ui.closeScan()}
+                onDiscard={() => void discard()}
+              />
+            ) : r.status === "queued" || r.status === "processing" ? (
+              <Pending
+                receipt={r}
+                onManual={() => setManual(true)}
+                onClose={ui.closeScan}
+              />
+            ) : r.status === "failed" ? (
+              <Failed
+                receipt={r}
+                onManual={() => setManual(true)}
+                onDiscard={() => void discard()}
+              />
+            ) : r.status === "done" ? (
+              <Done receipt={r} />
+            ) : r.status === "discarded" ? (
+              <p className="py-6 text-center text-muted">
+                This scan was discarded.
+              </p>
+            ) : r.draft ? (
+              <ReadyView
+                receipt={r}
+                draft={r.draft}
+                onDone={ui.closeScan}
+                onDiscard={() => void discard()}
+              />
+            ) : null}
+          </div>
         </div>
       )}
     </Sheet>
@@ -133,24 +139,25 @@ function ScanHeader({ receipt }: { receipt: Receipt }) {
     return receipt.textPreview ? (
       <div className="flex gap-3 rounded-xl bg-surface p-3">
         <FileText className="size-5 shrink-0 text-faint" />
-        <p className="line-clamp-3 font-mono text-[12px] whitespace-pre-wrap text-muted">
+        <p className="font-mono text-[12px] whitespace-pre-wrap text-muted">
           {receipt.textPreview}
         </p>
       </div>
     ) : null
   }
   return (
-    <div className="scrollbar-none flex gap-2 overflow-x-auto">
+    <div className="space-y-2">
       {Array.from({ length: receipt.pageCount }, (_, i) => (
         <ReceiptImage
           key={i}
           receiptId={receipt.id}
           page={i}
-          className="h-28 w-24 shrink-0"
+          full
+          className="w-full"
         />
       ))}
       {receipt.durationMs ? (
-        <p className="self-end text-[12px] text-faint">
+        <p className="text-[12px] text-faint">
           Read in {(receipt.durationMs / 1000).toFixed(1)}s
         </p>
       ) : null}

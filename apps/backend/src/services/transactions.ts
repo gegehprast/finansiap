@@ -1,5 +1,6 @@
 import { err, ok, type Result } from "@bunkit/result"
 import {
+  LINE_KINDS,
   parseAmount,
   TX_KINDS,
   TX_ORIGINS,
@@ -55,6 +56,7 @@ const AmountString = z
   .regex(/^[+-]?(\d+(\.\d*)?|\.\d+)$/, "Must be a decimal number")
 
 export const LineItemInputSchema = z.object({
+  kind: z.enum(LINE_KINDS).optional(),
   name: z.string().trim().min(1).max(200),
   quantity: AmountString.nullish(),
   amount: AmountString,
@@ -134,6 +136,7 @@ export const TransactionSchema = z
     lineItems: z.array(
       z.object({
         id: z.string(),
+        kind: z.enum(LINE_KINDS),
         name: z.string(),
         quantity: z.string().nullable(),
         amount: z.string(),
@@ -334,10 +337,11 @@ async function writeLegsAndItems(
     await tx.insert(lineItems).values(
       input.lineItems.map((item, i) => ({
         transactionId,
+        kind: item.kind ?? "item",
         name: item.name,
         quantity: item.quantity ?? null,
         amount: amountOf(
-          item.amount,
+          item.amount.replace(/^-/, ""),
           mainLeg.account,
           `lineItems.${i}.amount`,
         ).toString(),
@@ -885,6 +889,7 @@ export async function loadTransactionDtos(
         .filter((i) => i.transactionId === h.tx.id)
         .map((i) => ({
           id: i.id,
+          kind: i.kind,
           name: i.name,
           quantity: i.quantity === null ? null : String(Number(i.quantity)),
           amount: toDecimalString(i.amount, decimals),
@@ -915,6 +920,7 @@ export function dtoToInput(dto: TransactionDto): TransactionInput {
     status: dto.status,
     reviewNote: dto.reviewNote,
     lineItems: dto.lineItems.map((i) => ({
+      kind: i.kind,
       name: i.name,
       quantity: i.quantity,
       amount: i.amount,

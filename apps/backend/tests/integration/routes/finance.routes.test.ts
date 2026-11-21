@@ -252,6 +252,30 @@ describe("wallets and transactions", () => {
     expect(balance("Ledger", "ETH")).toBe("1.030000000000000001")
   })
 
+  test("receipt lines keep their kind (items + tax breakdown)", async () => {
+    const res = await api(admin, "POST", "/api/transactions", {
+      kind: "expense",
+      accountId: gopay.accounts[0].id,
+      amount: "135000",
+      counterparty: "Beard Papa",
+      lineItems: [
+        { name: "Kwetiau", quantity: "1", amount: "90909" },
+        { name: "Jeruk", amount: "31818" },
+        { kind: "tax", name: "Tax", amount: "12273" },
+      ],
+    })
+    expect(res.status).toBe(201)
+    expect(
+      res.data.lineItems.map((l: J) => [l.kind, l.name, l.amount]),
+    ).toEqual([
+      ["item", "Kwetiau", "90909"],
+      ["item", "Jeruk", "31818"],
+      ["tax", "Tax", "12273"],
+    ])
+    // Clean up so later balance assertions are unaffected.
+    await api(admin, "DELETE", `/api/transactions/${res.data.id}`)
+  })
+
   test("validation: same account, cross-asset without toAmount, zero amount", async () => {
     const same = await api(admin, "POST", "/api/transactions", {
       kind: "transfer",

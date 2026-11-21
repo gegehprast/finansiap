@@ -7,15 +7,15 @@
   },
   "servers": [
     {
-      "url": "http://localhost:3001",
+      "url": "http://localhost:3097",
       "description": "Development server"
     },
     {
-      "url": "http://0.0.0.0:3001",
+      "url": "http://0.0.0.0:3097",
       "description": "Development server"
     },
     {
-      "url": "http://127.0.0.1:3001",
+      "url": "http://127.0.0.1:3097",
       "description": "Development server"
     },
     {
@@ -3753,6 +3753,16 @@
                               "items": {
                                 "type": "object",
                                 "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "item",
+                                      "tax",
+                                      "service",
+                                      "tip",
+                                      "discount"
+                                    ]
+                                  },
                                   "name": {
                                     "type": "string"
                                   },
@@ -3771,6 +3781,7 @@
                                   }
                                 },
                                 "required": [
+                                  "kind",
                                   "name",
                                   "quantity",
                                   "amount"
@@ -5013,6 +5024,16 @@
                         "items": {
                           "type": "object",
                           "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "item",
+                                "tax",
+                                "service",
+                                "tip",
+                                "discount"
+                              ]
+                            },
                             "name": {
                               "type": "string",
                               "minLength": 1,
@@ -6606,6 +6627,16 @@
             "items": {
               "type": "object",
               "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "item",
+                    "tax",
+                    "service",
+                    "tip",
+                    "discount"
+                  ]
+                },
                 "name": {
                   "type": "string",
                   "minLength": 1,
@@ -6839,6 +6870,16 @@
                 "items": {
                   "type": "object",
                   "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "item",
+                        "tax",
+                        "service",
+                        "tip",
+                        "discount"
+                      ]
+                    },
                     "name": {
                       "type": "string",
                       "minLength": 1,
@@ -6984,7 +7025,7 @@
           },
           "timestamp": {
             "type": "string",
-            "example": "2026-11-20T12:04:05.312Z"
+            "example": "2026-11-21T00:59:58.030Z"
           },
           "uptime": {
             "type": "number",
@@ -7678,6 +7719,16 @@
                 "id": {
                   "type": "string"
                 },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "item",
+                    "tax",
+                    "service",
+                    "tip",
+                    "discount"
+                  ]
+                },
                 "name": {
                   "type": "string"
                 },
@@ -7707,6 +7758,7 @@
               },
               "required": [
                 "id",
+                "kind",
                 "name",
                 "quantity",
                 "amount",
@@ -8464,6 +8516,16 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "item",
+                          "tax",
+                          "service",
+                          "tip",
+                          "discount"
+                        ]
+                      },
                       "name": {
                         "type": "string"
                       },
@@ -8482,6 +8544,7 @@
                       }
                     },
                     "required": [
+                      "kind",
                       "name",
                       "quantity",
                       "amount"

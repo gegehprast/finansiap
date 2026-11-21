@@ -11,7 +11,7 @@
         "logs": "docker compose logs -f app",
         "test": "bun run result:test && bun run server:test && bun run shared:test && bun run backend:test",
         "typecheck": "bun run backend:typecheck && bun run frontend:typecheck && cd packages/shared && bun run typecheck",
-        "openapi:generate": "bun run backend:openapi:generate",
+        "openapi:generate": "PORT=3097 bun run backend:openapi:generate",
         "check": "bunx --bun biome check --write",
         "format": "bunx --bun biome format --write",
         "lint": "bun run scripts/lint.ts",

@@ -879,6 +879,8 @@ export interface components {
             toAmount?: string | null;
             fee?: string | null;
             lineItems?: {
+                /** @enum {string} */
+                kind?: "item" | "tax" | "service" | "tip" | "discount";
                 name: string;
                 quantity?: string | null;
                 amount: string;
@@ -914,6 +916,8 @@ export interface components {
                 toAmount?: string | null;
                 fee?: string | null;
                 lineItems?: {
+                    /** @enum {string} */
+                    kind?: "item" | "tax" | "service" | "tip" | "discount";
                     name: string;
                     quantity?: string | null;
                     amount: string;
@@ -949,7 +953,7 @@ export interface components {
              * @constant
              */
             status: "ok";
-            /** @example 2026-11-20T12:04:05.312Z */
+            /** @example 2026-11-21T00:59:58.030Z */
             timestamp: string;
             /** @example 123.456 */
             uptime: number;
@@ -1072,6 +1076,8 @@ export interface components {
             }[];
             lineItems: {
                 id: string;
+                /** @enum {string} */
+                kind: "item" | "tax" | "service" | "tip" | "discount";
                 name: string;
                 quantity: string | null;
                 amount: string;
@@ -1202,6 +1208,8 @@ export interface components {
                 fee: string | null;
                 currency: string | null;
                 lineItems: {
+                    /** @enum {string} */
+                    kind: "item" | "tax" | "service" | "tip" | "discount";
                     name: string;
                     quantity: string | null;
                     amount: string;
@@ -3962,6 +3970,8 @@ export interface operations {
                             fee: string | null;
                             currency: string | null;
                             lineItems: {
+                                /** @enum {string} */
+                                kind: "item" | "tax" | "service" | "tip" | "discount";
                                 name: string;
                                 quantity: string | null;
                                 amount: string;
@@ -4773,6 +4783,8 @@ export interface operations {
                         toAmount?: string | null;
                         fee?: string | null;
                         lineItems?: {
+                            /** @enum {string} */
+                            kind?: "item" | "tax" | "service" | "tip" | "discount";
                             name: string;
                             quantity?: string | null;
                             amount: string;

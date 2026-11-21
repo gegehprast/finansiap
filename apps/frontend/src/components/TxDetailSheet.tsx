@@ -146,7 +146,13 @@ export function TxDetailSheet() {
           {t.lineItems.length ? (
             <ul className="divide-y divide-line rounded-2xl border border-line bg-surface text-sm">
               {t.lineItems.map((i) => (
-                <li key={i.id} className="flex justify-between gap-3 px-3 py-2">
+                <li
+                  key={i.id}
+                  className={cx(
+                    "flex justify-between gap-3 px-3 py-2",
+                    i.kind !== "item" && "text-muted",
+                  )}
+                >
                   <span className="min-w-0 truncate">
                     {i.quantity && i.quantity !== "1" ? (
                       <span className="text-muted">{i.quantity}× </span>
@@ -154,6 +160,7 @@ export function TxDetailSheet() {
                     {i.name}
                   </span>
                   <span className="num shrink-0">
+                    {i.kind === "discount" ? "−" : ""}
                     {money(i.amount, t.legs[0]?.assetCode ?? "")}
                   </span>
                 </li>
@@ -162,7 +169,16 @@ export function TxDetailSheet() {
           ) : null}
 
           {t.receiptId && (receipt.data?.pageCount ?? 0) > 0 ? (
-            <ReceiptImage receiptId={t.receiptId} className="h-40 w-full" />
+            <div className="space-y-2">
+              {Array.from({ length: receipt.data?.pageCount ?? 0 }, (_, i) => (
+                <ReceiptImage
+                  key={i}
+                  receiptId={t.receiptId as string}
+                  page={i}
+                  full
+                />
+              ))}
+            </div>
           ) : null}
 
           {t.canEdit ? (
