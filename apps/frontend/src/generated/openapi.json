@@ -7025,7 +7025,7 @@
           },
           "timestamp": {
             "type": "string",
-            "example": "2026-11-21T00:59:58.030Z"
+            "example": "2026-11-21T14:30:02.327Z"
           },
           "uptime": {
             "type": "number",
@@ -7464,6 +7464,9 @@
           },
           "archived": {
             "type": "boolean"
+          },
+          "usage": {
+            "type": "number"
           }
         },
         "required": [
@@ -7474,7 +7477,8 @@
           "color",
           "parentId",
           "sortOrder",
-          "archived"
+          "archived",
+          "usage"
         ],
         "additionalProperties": false
       },

@@ -19,6 +19,33 @@ export interface PromptContext {
   hintWallet: { name: string; assets: string[] } | null
 }
 
+/**
+ * What belongs in each default category. Small models don't know that an
+ * "SPBU" selling "Pertalite" is a petrol station, so spell it out. Renamed or
+ * custom categories simply get no hint.
+ */
+const CATEGORY_HINTS: Record<string, string> = {
+  "food & drink": "restaurants, cafes, food delivery, snacks",
+  groceries: "supermarkets, minimarkets (Indomaret, Alfamart), fresh food",
+  transport:
+    "fuel / petrol stations (SPBU, Pertamina, Shell, Pertalite, Pertamax, Solar), parking, tolls, ride-hailing, public transport, vehicle service",
+  shopping: "clothes, electronics, household goods, online marketplaces",
+  "bills & utilities": "electricity (PLN), water, internet, phone credit",
+  health: "pharmacies, doctors, hospitals",
+  subscriptions: "recurring apps and streaming services",
+  "fees & charges": "bank and admin fees",
+}
+
+function withHints(names: string[]): string {
+  if (names.length === 0) return "(none)"
+  return names
+    .map((n) => {
+      const hint = CATEGORY_HINTS[n.toLowerCase()]
+      return hint ? `${n} (${hint})` : n
+    })
+    .join(", ")
+}
+
 export function systemPrompt(ctx: PromptContext): string {
   const wallets = ctx.wallets
     .map((w) => {
@@ -56,9 +83,9 @@ Rules for text:
 - cardLast4: last 4 digits of a masked card or account number if shown.
 - For transfers: direction "out" if the document owner sent money, "in" if they received it. fromName/toName are the person or account names, fromAccount/toAccount the account numbers or wallet names. fee is any admin/transfer fee.
 - For balances: one entry per asset with its amount. asset is the ticker symbol (ETH, USDC, BTC, IDR), never the full name. accountName is the exchange / wallet / bank shown.
-- categoryGuess: pick the single best name from this list, or null:
-  expense: ${ctx.expenseCategories.join(", ") || "(none)"}
-  income: ${ctx.incomeCategories.join(", ") || "(none)"}
+- categoryGuess: pick the single best name from this list (return only the name, not the text in parentheses), or null:
+  expense: ${withHints(ctx.expenseCategories)}
+  income: ${withHints(ctx.incomeCategories)}
 - items: every purchased line with its line total. Leave empty for non-receipts.
 - Fill every confidence* field with 0..1 for how sure you are about that value (low when the image is blurry, cut off or ambiguous).
 

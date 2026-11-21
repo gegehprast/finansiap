@@ -138,6 +138,19 @@ interface Props {
   onDiscard?: () => void
 }
 
+const CATS_SHOWN = 3
+
+function sumLines(items: Line[], breakdown: Breakdown): number {
+  return (
+    items.reduce((sum, i) => sum + (Number(i.amount) || 0), 0) +
+    BREAKDOWN.reduce(
+      (sum, [k]) =>
+        sum + (k === "discount" ? -1 : 1) * (Number(breakdown[k]) || 0),
+      0,
+    )
+  )
+}
+
 export function TxForm({
   initial,
   flags = [],
@@ -188,6 +201,7 @@ export function TxForm({
     initial.status === "needs_review",
   )
   const [reviewNote, setReviewNote] = useState(initial.reviewNote ?? "")
+  const [allCats, setAllCats] = useState(false)
   const [moreOpen, setMore] = useState(
     Boolean(
       initial.fee ||
@@ -231,13 +245,29 @@ export function TxForm({
   const flagged = (f: string) => flags.includes(f)
   const hasLines =
     items.length > 0 || BREAKDOWN.some(([k]) => breakdown[k].trim() !== "")
-  const linesTotal =
-    items.reduce((sum, i) => sum + (Number(i.amount) || 0), 0) +
-    BREAKDOWN.reduce(
-      (sum, [k]) =>
-        sum + (k === "discount" ? -1 : 1) * (Number(breakdown[k]) || 0),
-      0,
-    )
+  const linesTotal = sumLines(items, breakdown)
+  // Editing items, tax or charges recomputes the total. Typing the total
+  // directly leaves the lines alone (the warning below shows any gap).
+  const followLines = (nextItems: Line[], nextBreakdown: Breakdown) => {
+    const total = sumLines(nextItems, nextBreakdown)
+    if (total > 0) setAmount(String(Number(total.toFixed(8))))
+  }
+  const editItems = (next: Line[]) => {
+    setItems(next)
+    followLines(next, breakdown)
+  }
+  const editBreakdown = (next: Breakdown) => {
+    setBreakdown(next)
+    followLines(items, next)
+  }
+  // Most used / most recent first. Collapsed: the top 3, plus the selected
+  // one if it isn't among them.
+  const rankedCats = [...cats].sort((a, b) => b.usage - a.usage)
+  const shownCats = allCats
+    ? rankedCats
+    : rankedCats.filter(
+        (c, i) => i < CATS_SHOWN || (c.id === categoryId && categoryId !== ""),
+      )
 
   const submit = async (status: "confirmed" | "needs_review") => {
     setError(null)
@@ -498,16 +528,26 @@ export function TxForm({
               ) : null}
             </span>
             <div className="flex flex-wrap gap-1.5">
-              {cats.map((c) => (
+              {shownCats.map((c) => (
                 <Chip
                   key={c.id}
                   active={categoryId === c.id}
-                  onClick={() => setCategoryId(categoryId === c.id ? "" : c.id)}
+                  onClick={() => {
+                    setCategoryId(categoryId === c.id ? "" : c.id)
+                    setAllCats(false)
+                  }}
                 >
                   <span>{c.icon}</span>
                   {c.name}
                 </Chip>
               ))}
+              {rankedCats.length > shownCats.length || allCats ? (
+                <Chip active={false} onClick={() => setAllCats(!allCats)}>
+                  {allCats
+                    ? "Less"
+                    : `More (${rankedCats.length - shownCats.length})`}
+                </Chip>
+              ) : null}
             </div>
           </div>
         </>
@@ -549,7 +589,7 @@ export function TxForm({
             <>
               <LineItems
                 items={items}
-                onChange={setItems}
+                onChange={editItems}
                 code={from?.assetCode ?? ""}
               />
               <div>
@@ -566,7 +606,7 @@ export function TxForm({
                         inputMode="decimal"
                         value={breakdown[k]}
                         onChange={(e) =>
-                          setBreakdown({ ...breakdown, [k]: e.target.value })
+                          editBreakdown({ ...breakdown, [k]: e.target.value })
                         }
                         placeholder="0"
                         className="num"

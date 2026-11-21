@@ -230,6 +230,12 @@ describe("wallets and transactions", () => {
     expect(legs).toContainEqual(["GoPay", "100000", false])
     expect(legs).toContainEqual(["BCA", "-2500", true])
 
+    // Used categories rank above unused ones.
+    const cats = (await api(admin, "GET", "/api/categories")).data as J[]
+    const food = cats.find((c) => c.id === foodId)
+    expect(food.usage).toBeGreaterThan(0.9)
+    expect(cats.find((c) => c.name === "Shopping").usage).toBe(0)
+
     const usdc = ledger.accounts.find((a: J) => a.assetCode === "USDC")
     const eth = ledger.accounts.find((a: J) => a.assetCode === "ETH")
     const exchange = await api(admin, "POST", "/api/transactions", {

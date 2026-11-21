@@ -33,6 +33,7 @@ const SCOPE_KEYS: Record<string, string[][]> = {
     ["summary"],
     ["reports"],
     ["budgets"],
+    ["categories"], // usage order
   ],
   wallets: [["wallets"], ["wallet"], ["summary"]],
   categories: [["categories"]],

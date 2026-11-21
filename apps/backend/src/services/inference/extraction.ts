@@ -263,6 +263,34 @@ export function fixThousandsSeparators(x: Extraction): boolean {
     .toUpperCase()
     .replace(/^RP\.?$/, "IDR")
   if (!code || !NO_CENTS_CURRENCIES.has(code)) return false
+  if (rescaleAll(x)) return true
+  return rescaleTotal(x)
+}
+
+/**
+ * "Rp 20.000" read as 20 while the item line was read as 20000: the total is
+ * an integer, so the fractional check misses it. If the total is exactly a
+ * thousandth of what the lines add up to, it was misread.
+ */
+function rescaleTotal(x: Extraction): boolean {
+  if (x.total === null || x.total === 0 || x.items.length === 0) return false
+  const lines =
+    x.items.reduce((s, i) => s + (i.total ?? 0), 0) +
+    (x.tax ?? 0) +
+    (x.serviceCharge ?? 0) +
+    (x.tip ?? 0) -
+    Math.abs(x.discount ?? 0)
+  const candidates = [lines, x.subtotal].filter(
+    (n): n is number => n !== null && n > 0,
+  )
+  const scaled = x.total * 1000
+  if (!candidates.some((n) => Math.abs(n - scaled) <= Math.max(1, n * 0.01)))
+    return false
+  x.total = scaled
+  return true
+}
+
+function rescaleAll(x: Extraction): boolean {
   const money = [
     x.total,
     x.subtotal,

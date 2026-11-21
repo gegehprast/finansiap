@@ -115,6 +115,17 @@ describe("fixThousandsSeparators", () => {
     expect(totalsMismatch(x)).toBeNull()
   })
 
+  test("rescales an IDR total read as 20 when the item says 20000", () => {
+    const x = extraction({
+      currency: "IDR",
+      total: 20,
+      items: [{ name: "Pertalite", quantity: 1, total: 20000 }],
+    })
+    expect(fixThousandsSeparators(x)).toBe(true)
+    expect(x.total).toBe(20000)
+    expect(x.items[0]?.total).toBe(20000)
+  })
+
   test("leaves correct IDR and cent currencies alone", () => {
     const idr = extraction({ currency: "IDR", total: 68200 })
     expect(fixThousandsSeparators(idr)).toBe(false)

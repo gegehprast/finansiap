@@ -953,7 +953,7 @@ export interface components {
              * @constant
              */
             status: "ok";
-            /** @example 2026-11-21T00:59:58.030Z */
+            /** @example 2026-11-21T14:30:02.327Z */
             timestamp: string;
             /** @example 123.456 */
             uptime: number;
@@ -1033,6 +1033,7 @@ export interface components {
             parentId: string | null;
             sortOrder: number;
             archived: boolean;
+            usage: number;
         };
         Transaction: {
             id: string;

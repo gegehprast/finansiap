@@ -1,6 +1,6 @@
 import { err, ok, type Result } from "@bunkit/result"
 import { CATEGORY_KINDS } from "@finansiap/shared"
-import { and, asc, eq } from "drizzle-orm"
+import { and, asc, eq, isNull, sql } from "drizzle-orm"
 import { z } from "zod"
 import { type AppError, NotFoundError, ValidationError } from "@/core/errors"
 import {
@@ -34,10 +34,14 @@ export const CategorySchema = z
     parentId: z.string().nullable(),
     sortOrder: z.number(),
     archived: z.boolean(),
+    /** Frecency: each use counts 1, halving every 30 days. Higher = show first. */
+    usage: z.number(),
   })
   .meta({ id: "Category" })
 
-export function toCategoryDto(c: Category): z.infer<typeof CategorySchema> {
+export function toCategoryDto(
+  c: Category & { usage?: number },
+): z.infer<typeof CategorySchema> {
   return {
     id: c.id,
     name: c.name,
@@ -47,25 +51,38 @@ export function toCategoryDto(c: Category): z.infer<typeof CategorySchema> {
     parentId: c.parentId,
     sortOrder: c.sortOrder,
     archived: c.archived,
+    usage: c.usage ?? 0,
   }
 }
 
 export async function listCategories(
   userId: string,
-): Promise<Result<Category[], AppError>> {
-  return dbTry(
-    (db) =>
-      db
-        .select()
-        .from(categories)
-        .where(eq(categories.userId, userId))
-        .orderBy(
-          asc(categories.kind),
-          asc(categories.sortOrder),
-          asc(categories.name),
-        ),
-    "Failed to list categories",
-  )
+): Promise<Result<Array<Category & { usage: number }>, AppError>> {
+  return dbTry(async (db) => {
+    const usage = db
+      .select({
+        categoryId: transactions.categoryId,
+        score:
+          sql<number>`sum(power(0.5, greatest(0, extract(epoch from now() - ${transactions.occurredAt})) / 2592000.0))`.as(
+            "score",
+          ),
+      })
+      .from(transactions)
+      .where(isNull(transactions.deletedAt))
+      .groupBy(transactions.categoryId)
+      .as("usage")
+    const rows = await db
+      .select({ c: categories, score: usage.score })
+      .from(categories)
+      .leftJoin(usage, eq(usage.categoryId, categories.id))
+      .where(eq(categories.userId, userId))
+      .orderBy(
+        asc(categories.kind),
+        asc(categories.sortOrder),
+        asc(categories.name),
+      )
+    return rows.map((r) => ({ ...r.c, usage: Number(r.score ?? 0) }))
+  }, "Failed to list categories")
 }
 
 export async function createCategory(
