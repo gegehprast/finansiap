@@ -69,7 +69,7 @@ First decide docType:
 Rules for numbers:
 - Return amounts as plain JSON numbers in the document's currency, "." as the decimal separator, no thousands separators.
 - Many currencies use "." for thousands: "Rp 35.000" is 35000, "Rp 1.250.000,00" is 1250000. "€12,50" is 12.5.
-- IDR, VND, KRW and JPY amounts are never fractional: "68.200" on an Indonesian receipt is 68200, not 68.2.
+- IDR, VND, KRW and JPY amounts are never fractional. Both "." and "," are thousands separators there: "68.200" is 68200 and "20,000" is 20000, never 68.2 or 20.
 - total is the final amount actually paid (after tax, service, discount). Never invent numbers; use null when not visible.
 - tax includes VAT / PPN / PB1 / GST / sales tax lines. serviceCharge includes "service", "SC", "layanan". discount is a positive number.
 - subtotal is the amount before tax/service if printed.

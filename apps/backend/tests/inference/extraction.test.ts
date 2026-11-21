@@ -126,6 +126,21 @@ describe("fixThousandsSeparators", () => {
     expect(x.items[0]?.total).toBe(20000)
   })
 
+  test("rescales an IDR receipt read with the comma as a decimal point", () => {
+    // SPBU slip: "Nominal 20,000", "Harga 10,000", "Volume 2.00L".
+    const x = extraction({
+      currency: "IDR",
+      total: 20,
+      subtotal: 10,
+      items: [{ name: "Pertalite", quantity: 2, unitPrice: 10, total: 20 }],
+    })
+    expect(fixThousandsSeparators(x)).toBe(true)
+    expect(x.total).toBe(20000)
+    expect(x.items[0]?.total).toBe(20000)
+    expect(x.items[0]?.unitPrice).toBe(10000)
+    expect(x.items[0]?.quantity).toBe(2)
+  })
+
   test("leaves correct IDR and cent currencies alone", () => {
     const idr = extraction({ currency: "IDR", total: 68200 })
     expect(fixThousandsSeparators(idr)).toBe(false)

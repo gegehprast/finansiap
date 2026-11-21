@@ -354,6 +354,99 @@ function lockPageScroll(): () => void {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Back button closes the top sheet
+// ---------------------------------------------------------------------------
+//
+// Each open sheet adds a history entry (same URL, `sheetLevel` in its state).
+// Back pops it, and the popstate handler closes every sheet above the new
+// level. Closing a sheet any other way (X, backdrop, Save) removes its entry
+// with history.back(); that pop is ignored, and a sheet opening meanwhile
+// waits for it so the two don't race.
+
+interface SheetEntry {
+  level: number
+  close: () => void
+  popped: boolean
+}
+const sheetStack: SheetEntry[] = []
+let ignoredPops = 0
+let backDone: Promise<void> | null = null
+let resolveBack: (() => void) | null = null
+
+const sheetLevel = (): number => {
+  const state: unknown = window.history.state
+  return state && typeof state === "object" && "sheetLevel" in state
+    ? Number((state as { sheetLevel: unknown }).sheetLevel) || 0
+    : 0
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("popstate", () => {
+    if (ignoredPops > 0) {
+      ignoredPops--
+      if (ignoredPops === 0) {
+        resolveBack?.()
+        backDone = null
+        resolveBack = null
+      }
+      return
+    }
+    const level = sheetLevel()
+    for (let top = sheetStack.at(-1); top && top.level > level; ) {
+      sheetStack.pop()
+      top.popped = true
+      top.close()
+      top = sheetStack.at(-1)
+    }
+  })
+}
+
+function useBackToClose(open: boolean, onClose: () => void): void {
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    let entry: SheetEntry | null = null
+    const push = () => {
+      if (cancelled) return
+      entry = {
+        level: (sheetStack.at(-1)?.level ?? sheetLevel()) + 1,
+        close: () => onCloseRef.current(),
+        popped: false,
+      }
+      const state: unknown = window.history.state
+      window.history.pushState(
+        {
+          ...(state && typeof state === "object" ? state : {}),
+          sheetLevel: entry.level,
+        },
+        "",
+      )
+      sheetStack.push(entry)
+    }
+    if (backDone) void backDone.then(push)
+    else push()
+    return () => {
+      cancelled = true
+      const e = entry
+      if (!e || e.popped) return
+      const i = sheetStack.indexOf(e)
+      if (i >= 0) sheetStack.splice(i, 1)
+      // Only step back if our entry is still the current one (a link inside
+      // the sheet may have navigated away; going back would undo that).
+      if (sheetLevel() !== e.level) return
+      ignoredPops++
+      if (!backDone)
+        backDone = new Promise((r) => {
+          resolveBack = r
+        })
+      window.history.back()
+    }
+  }, [open])
+}
+
 export function Sheet({
   open,
   onClose,
@@ -370,6 +463,7 @@ export function Sheet({
   wide?: boolean
 }) {
   const panel = useRef<HTMLDivElement>(null)
+  useBackToClose(open, onClose)
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {

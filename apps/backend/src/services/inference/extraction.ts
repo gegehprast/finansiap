@@ -264,7 +264,22 @@ export function fixThousandsSeparators(x: Extraction): boolean {
     .replace(/^RP\.?$/, "IDR")
   if (!code || !NO_CENTS_CURRENCIES.has(code)) return false
   if (rescaleAll(x)) return true
-  return rescaleTotal(x)
+  // Only the total misread (lines fine), else everything misread.
+  if (rescaleTotal(x)) return true
+  return TINY_IMPOSSIBLE.has(code) && rescaleTiny(x)
+}
+
+/** No coin or note is smaller than 100 in these: a total below it is misread. */
+const TINY_IMPOSSIBLE = new Set(["IDR", "VND"])
+
+/**
+ * "20,000" read with the comma as a decimal point gives 20 — a whole number,
+ * so the fractional check misses it. An IDR total below 100 can't be real.
+ */
+function rescaleTiny(x: Extraction): boolean {
+  if (x.total === null || x.total <= 0 || x.total >= 100) return false
+  scaleAll(x)
+  return true
 }
 
 /**
@@ -302,6 +317,11 @@ function rescaleAll(x: Extraction): boolean {
     ...x.items.flatMap((i) => [i.total, i.unitPrice]),
   ]
   if (!money.some(isFractional)) return false
+  scaleAll(x)
+  return true
+}
+
+function scaleAll(x: Extraction): void {
   const scale = (n: number | null) => (n === null ? null : Math.round(n * 1000))
   x.total = scale(x.total)
   x.subtotal = scale(x.subtotal)
@@ -314,7 +334,6 @@ function rescaleAll(x: Extraction): boolean {
     item.total = scale(item.total)
     item.unitPrice = scale(item.unitPrice)
   }
-  return true
 }
 
 /**
