@@ -44,7 +44,7 @@ const configSchema = z.object({
 
   // Local inference (Ollama)
   OLLAMA_URL: z.string().default("http://127.0.0.1:11434"),
-  OLLAMA_MODEL: z.string().default("qwen3-vl:8b-instruct"),
+  OLLAMA_MODEL: z.string().default("qwen3.5:4b"),
   OLLAMA_KEEP_ALIVE: z.string().default("5m"),
   OLLAMA_TIMEOUT_MS: z.coerce.number().default(180000),
 

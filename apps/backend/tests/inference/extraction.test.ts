@@ -131,8 +131,8 @@ describe("contextSize", () => {
     expect(contextSize(0, 500)).toBe(8192)
   })
   test("grows with pages and stays capped", () => {
-    expect(contextSize(4, 0)).toBe(16384)
-    expect(contextSize(6, 20000)).toBe(28672)
+    expect(contextSize(4, 0)).toBe(14336)
+    expect(contextSize(6, 20000)).toBe(24576)
     expect(contextSize(6, 60000)).toBe(32768)
   })
 })

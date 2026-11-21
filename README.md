@@ -22,7 +22,7 @@ Built on [BunKit](https://github.com/gegehprast/bunkit): Bun, a custom type-safe
 You need Docker and [Ollama](https://ollama.com) with a vision model:
 
 ```bash
-ollama pull qwen3-vl:8b-instruct     # ~6 GB, fits an 8-10 GB GPU
+ollama pull qwen3.5:4b               # ~3.3 GB; vision + (disabled) thinking
 cp .env.example .env                 # then fill in the secrets (see below)
 bun run up                           # postgres + redis + app
 ```
@@ -108,7 +108,7 @@ PDFs are rendered to images in the browser (pdf.js) because the local model read
 | Variable | Default | |
 |---|---|---|
 | `OLLAMA_URL` | `http://host.docker.internal:11434` | Where Ollama runs |
-| `OLLAMA_MODEL` | `qwen3-vl:8b-instruct` | Any Ollama vision model; `qwen3-vl:4b-instruct` is faster |
+| `OLLAMA_MODEL` | `qwen3.5:4b` | Any Ollama vision model. `qwen3-vl:8b-instruct` reads messy photos better but needs ~2x the VRAM |
 | `OLLAMA_KEEP_ALIVE` | `5m` | How long the model stays in VRAM after a scan |
 | `ALLOW_SIGNUP` | `false` | `true` lets anyone register without an invite |
 | `FX_DISABLED` | `false` | Disable price fetching (offline / tests) |

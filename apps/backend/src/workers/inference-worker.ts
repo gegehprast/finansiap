@@ -1,4 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm"
+import { config } from "@/config"
 import { logger } from "@/core/logger"
 import { blockingRedis, REDIS_KEYS } from "@/core/redis"
 import { getDatabase } from "@/db/client"
@@ -15,6 +16,7 @@ import {
   type ChatMessage,
   chatJson,
   contextSize,
+  modelInfo,
 } from "@/services/inference/ollama"
 import {
   retryPrompt,
@@ -173,22 +175,41 @@ async function processJob(job: ReceiptJob): Promise<void> {
   let model: string | null = null
   let lastError = ""
   let numCtx = contextSize(images.length, receipt.textContent?.length ?? 0)
-  let shrunk = false
+  let numGpu: number | undefined
+  const recovered = { outOfMemory: false, truncated: false }
   // One normal attempt + one self-correction attempt on bad JSON / bad totals.
+  // Out-of-memory and cut-off answers each get one extra try on top, with
+  // settings changed so the same failure doesn't repeat.
   for (let attempt = 0; attempt < 2; attempt++) {
     const reply = await chatJson({
       messages,
       schema: EXTRACTION_JSON_SCHEMA,
       numCtx,
+      numGpu,
     })
     if (reply.isErr()) {
       lastError = reply.error.message
-      if (reply.error.outOfMemory && !shrunk) {
-        // Ollama unloads the model after an OOM; retry once with a smaller
-        // context (less KV cache) without using up the correction attempt.
-        shrunk = true
-        numCtx = Math.max(4096, Math.floor(numCtx / 2))
-        await Bun.sleep(1500)
+      if (reply.error.kind === "out_of_memory" && !recovered.outOfMemory) {
+        // Keep the context (shrinking it truncates the answer); put ~40% of
+        // the layers on the CPU instead, freeing VRAM for the image encoder.
+        recovered.outOfMemory = true
+        const layers = (await modelInfo(config.OLLAMA_MODEL)).layers ?? 36
+        numGpu = Math.floor(layers * 0.6)
+        logger.info("Retrying scan with partial GPU offload", {
+          receiptId: receipt.id,
+          numGpu,
+        })
+        await Bun.sleep(1500) // Ollama unloads the model after an OOM
+        attempt--
+        continue
+      }
+      if (reply.error.kind === "truncated" && !recovered.truncated) {
+        recovered.truncated = true
+        numCtx = Math.min(32768, numCtx * 2)
+        logger.info("Retrying scan with a larger context", {
+          receiptId: receipt.id,
+          numCtx,
+        })
         attempt--
         continue
       }
@@ -201,10 +222,10 @@ async function processJob(job: ReceiptJob): Promise<void> {
       json = JSON.parse(reply.value.content)
     } catch {
       lastError = "The model returned invalid JSON"
-      messages.push({ role: "assistant", content: reply.value.content })
-      messages.push({
-        role: "user",
-        content: retryPrompt("it is not valid JSON"),
+      logger.warn("Model returned invalid JSON", {
+        receiptId: receipt.id,
+        model,
+        answerStart: reply.value.content.slice(0, 300),
       })
       continue
     }

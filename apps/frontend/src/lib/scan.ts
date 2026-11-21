@@ -12,6 +12,7 @@ export type ScanSource = "camera" | "upload" | "paste" | "share" | "text"
 
 const MAX_EDGE = 1600
 const MAX_TALL_EDGE = 2400 // long receipts keep more height
+const MAX_PIXELS = 1_600_000
 const MAX_PDF_PAGES = 4
 
 async function loadImage(file: Blob): Promise<ImageBitmap | HTMLImageElement> {
@@ -52,7 +53,13 @@ export async function compressImage(file: Blob): Promise<File> {
   const h = img.height
   const tall = h > w * 1.6
   const limit = tall ? MAX_TALL_EDGE : MAX_EDGE
-  const scale = Math.min(1, limit / Math.max(w, h))
+  // Also cap total pixels: the model's image encoder needs GPU memory (and
+  // tokens) in proportion to pixel count. ~1.6 MP keeps receipt text legible.
+  const scale = Math.min(
+    1,
+    limit / Math.max(w, h),
+    Math.sqrt(MAX_PIXELS / (w * h)),
+  )
   const canvas = document.createElement("canvas")
   canvas.width = Math.round(w * scale)
   canvas.height = Math.round(h * scale)
