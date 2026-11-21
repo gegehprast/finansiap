@@ -71,6 +71,11 @@ export const TransactionInputSchema = z
     counterparty: z.string().trim().max(200).nullish(),
     /** Raw merchant string from a scan, remembered as an alias. */
     counterpartyRaw: z.string().trim().max(200).nullish(),
+    /**
+     * File under this merchant (e.g. the one a scan matched) instead of
+     * looking `counterparty` up by name. `counterparty` stays the label.
+     */
+    counterpartyId: z.uuid().nullish(),
     categoryId: z.uuid().nullish(),
     note: z.string().max(5000).nullish(),
     tags: z.array(z.string().trim().min(1).max(50)).max(20).optional(),
@@ -116,7 +121,15 @@ export const TransactionSchema = z
     kind: z.enum(TX_KINDS),
     occurredAt: z.string(),
     description: z.string().nullable(),
-    counterparty: z.object({ id: z.string(), name: z.string() }).nullable(),
+    counterparty: z
+      .object({
+        id: z.string(),
+        /** As written on this transaction. */
+        name: z.string(),
+        /** The merchant it is filed under. */
+        merchant: z.string(),
+      })
+      .nullable(),
     category: z
       .object({
         id: z.string(),
@@ -411,6 +424,7 @@ export async function createTransactionInTx(
   let counterpartyId: string | null = null
   if (input.counterparty) {
     counterpartyId = await upsertCounterparty(tx, userId, input.counterparty, {
+      id: input.counterpartyId,
       categoryId: input.categoryId,
       accountId:
         input.kind === "expense" || input.kind === "income"
@@ -429,6 +443,7 @@ export async function createTransactionInTx(
       occurredAt,
       description: input.description ?? null,
       counterpartyId,
+      counterpartyLabel: counterpartyId ? (input.counterparty ?? null) : null,
       categoryId: input.categoryId ?? null,
       note: input.note ?? null,
       tags: input.tags ?? [],
@@ -564,6 +579,7 @@ export async function updateTransaction(
             userId,
             input.counterparty,
             {
+              id: input.counterpartyId,
               categoryId: input.categoryId,
               accountId:
                 input.kind === "expense" || input.kind === "income"
@@ -581,6 +597,9 @@ export async function updateTransaction(
             occurredAt,
             description: input.description ?? null,
             counterpartyId,
+            counterpartyLabel: counterpartyId
+              ? (input.counterparty ?? null)
+              : null,
             categoryId: input.categoryId ?? null,
             note: input.note ?? null,
             tags: input.tags ?? [],
@@ -729,6 +748,7 @@ export async function listTransactions(
         ilike(transactions.description, like),
         ilike(transactions.note, like),
         ilike(counterparties.name, like),
+        ilike(transactions.counterpartyLabel, like),
         ilike(categories.name, like),
         sql`EXISTS (SELECT 1 FROM ${lineItems} WHERE ${lineItems.transactionId} = ${transactions.id} AND ${lineItems.name} ILIKE ${like})`,
       )
@@ -862,7 +882,11 @@ export async function loadTransactionDtos(
       description: h.tx.description,
       counterparty:
         h.tx.counterpartyId && h.cpName
-          ? { id: h.tx.counterpartyId, name: h.cpName }
+          ? {
+              id: h.tx.counterpartyId,
+              name: h.tx.counterpartyLabel ?? h.cpName,
+              merchant: h.cpName,
+            }
           : null,
       category:
         h.tx.categoryId && h.catName
@@ -921,6 +945,7 @@ export function dtoToInput(dto: TransactionDto): TransactionInput {
     occurredAt: dto.occurredAt,
     description: dto.description,
     counterparty: dto.counterparty?.name ?? null,
+    counterpartyId: dto.counterparty?.id ?? null,
     categoryId: dto.category?.id ?? null,
     note: dto.note,
     tags: dto.tags,

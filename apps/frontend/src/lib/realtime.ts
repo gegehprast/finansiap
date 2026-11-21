@@ -34,12 +34,14 @@ const SCOPE_KEYS: Record<string, string[][]> = {
     ["reports"],
     ["budgets"],
     ["categories"], // usage order
+    ["counterparties"], // use counts
   ],
   wallets: [["wallets"], ["wallet"], ["summary"]],
   categories: [["categories"]],
   budgets: [["budgets"]],
   receipts: [["receipts"], ["summary"]],
   recurring: [["recurring"]],
+  counterparties: [["counterparties"]],
   settings: [["me"]],
 }
 

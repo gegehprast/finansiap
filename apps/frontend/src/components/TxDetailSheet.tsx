@@ -137,6 +137,14 @@ export function TxDetailSheet() {
                 </dd>
               </>
             ) : null}
+            {t.counterparty &&
+            t.counterparty.merchant.toLowerCase() !==
+              t.counterparty.name.toLowerCase() ? (
+              <>
+                <dt className="text-muted">Merchant</dt>
+                <dd>{t.counterparty.merchant}</dd>
+              </>
+            ) : null}
             {t.description && t.counterparty ? (
               <>
                 <dt className="text-muted">Description</dt>

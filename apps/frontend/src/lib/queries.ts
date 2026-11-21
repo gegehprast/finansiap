@@ -363,6 +363,13 @@ export function useBudgets(month: Date) {
   })
 }
 
+export function useCounterparties() {
+  return useQuery({
+    queryKey: ["counterparties"],
+    queryFn: async () => unwrap(await api.GET("/api/counterparties")),
+  })
+}
+
 export function useRecurring() {
   return useQuery({
     queryKey: ["recurring"],

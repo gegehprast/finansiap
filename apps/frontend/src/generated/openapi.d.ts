@@ -815,6 +815,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/counterparties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Merchants and people, with what is remembered about each */
+        get: operations["listCounterparties"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/counterparties/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a merchant no transaction uses */
+        delete: operations["deleteCounterparty"];
+        options?: never;
+        head?: never;
+        /** Rename or correct a merchant's remembered category / wallet */
+        patch: operations["updateCounterparty"];
+        trace?: never;
+    };
+    "/api/counterparties/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge this merchant into another */
+        post: operations["mergeCounterparty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -863,6 +915,7 @@ export interface components {
             description?: string | null;
             counterparty?: string | null;
             counterpartyRaw?: string | null;
+            counterpartyId?: string | null;
             categoryId?: string | null;
             note?: string | null;
             tags?: string[];
@@ -901,6 +954,7 @@ export interface components {
                 description?: string | null;
                 counterparty?: string | null;
                 counterpartyRaw?: string | null;
+                counterpartyId?: string | null;
                 categoryId?: string | null;
                 note?: string | null;
                 tags?: string[];
@@ -943,6 +997,12 @@ export interface components {
             /** @enum {string} */
             status?: "confirmed" | "needs_review";
         };
+        CounterpartyUpdate: {
+            name?: string;
+            aliases?: string[];
+            categoryId?: string | null;
+            accountId?: string | null;
+        };
         /**
          * Health Check Response
          * @description Health check response indicating service status
@@ -953,7 +1013,7 @@ export interface components {
              * @constant
              */
             status: "ok";
-            /** @example 2026-11-21T14:30:02.327Z */
+            /** @example 2026-11-21T15:18:00.929Z */
             timestamp: string;
             /** @example 123.456 */
             uptime: number;
@@ -1044,6 +1104,7 @@ export interface components {
             counterparty: {
                 id: string;
                 name: string;
+                merchant: string;
             } | null;
             category: {
                 id: string;
@@ -1199,6 +1260,10 @@ export interface components {
                 occurredAt: string;
                 counterparty: string | null;
                 counterpartyRaw: string | null;
+                /** @default null */
+                counterpartyId: string | null;
+                /** @default null */
+                merchant: string | null;
                 categoryId: string | null;
                 description: string | null;
                 note: string | null;
@@ -1231,6 +1296,17 @@ export interface components {
             walletId: string | null;
             warnings: string[];
             confidence: number | null;
+        };
+        Counterparty: {
+            id: string;
+            name: string;
+            aliases: string[];
+            categoryId: string | null;
+            categoryTrusted: boolean;
+            accountId: string | null;
+            useCount: number;
+            lastUsedAt: string | null;
+            transactionCount: number;
         };
         /** @description Bad Request Error Response */
         BadRequestErrorResponse: {
@@ -3961,6 +4037,10 @@ export interface operations {
                             occurredAt: string;
                             counterparty: string | null;
                             counterpartyRaw: string | null;
+                            /** @default null */
+                            counterpartyId: string | null;
+                            /** @default null */
+                            merchant: string | null;
                             categoryId: string | null;
                             description: string | null;
                             note: string | null;
@@ -4769,6 +4849,7 @@ export interface operations {
                         description?: string | null;
                         counterparty?: string | null;
                         counterpartyRaw?: string | null;
+                        counterpartyId?: string | null;
                         categoryId?: string | null;
                         note?: string | null;
                         tags?: string[];
@@ -5537,6 +5618,275 @@ export interface operations {
                         error: string | null;
                         queueLength: number;
                     };
+                };
+            };
+            /** @description Unauthorized - Authentication required or failed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Authentication required",
+                     *       "code": "UNAUTHORIZED"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["UnauthorizedErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error - Unexpected server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Internal server error",
+                     *       "code": "INTERNAL_ERROR",
+                     *       "details": "Stack trace or error details for debugging"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["InternalServerErrorResponse"];
+                };
+            };
+        };
+    };
+    listCounterparties: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 200 response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Counterparty"][];
+                };
+            };
+            /** @description Unauthorized - Authentication required or failed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Authentication required",
+                     *       "code": "UNAUTHORIZED"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["UnauthorizedErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error - Unexpected server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Internal server error",
+                     *       "code": "INTERNAL_ERROR",
+                     *       "details": "Stack trace or error details for debugging"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["InternalServerErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteCounterparty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 200 response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            /** @description Unauthorized - Authentication required or failed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Authentication required",
+                     *       "code": "UNAUTHORIZED"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["UnauthorizedErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error - Unexpected server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Internal server error",
+                     *       "code": "INTERNAL_ERROR",
+                     *       "details": "Stack trace or error details for debugging"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["InternalServerErrorResponse"];
+                };
+            };
+        };
+    };
+    updateCounterparty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CounterpartyUpdate"];
+            };
+        };
+        responses: {
+            /** @description 200 response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Counterparty"];
+                };
+            };
+            /** @description Bad Request - Invalid input or validation failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Validation failed",
+                     *       "code": "BAD_REQUEST",
+                     *       "details": [
+                     *         {
+                     *           "path": [
+                     *             "email"
+                     *           ],
+                     *           "message": "Invalid email format"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["BadRequestErrorResponse"];
+                };
+            };
+            /** @description Unauthorized - Authentication required or failed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Authentication required",
+                     *       "code": "UNAUTHORIZED"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["UnauthorizedErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error - Unexpected server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Internal server error",
+                     *       "code": "INTERNAL_ERROR",
+                     *       "details": "Stack trace or error details for debugging"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["InternalServerErrorResponse"];
+                };
+            };
+        };
+    };
+    mergeCounterparty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    into: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 200 response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Counterparty"];
+                };
+            };
+            /** @description Bad Request - Invalid input or validation failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Validation failed",
+                     *       "code": "BAD_REQUEST",
+                     *       "details": [
+                     *         {
+                     *           "path": [
+                     *             "email"
+                     *           ],
+                     *           "message": "Invalid email format"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["BadRequestErrorResponse"];
                 };
             };
             /** @description Unauthorized - Authentication required or failed */

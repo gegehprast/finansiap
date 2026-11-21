@@ -429,6 +429,92 @@ describe("wallets and transactions", () => {
     expect(third.data.draft.categoryId).toBe(groceries)
   })
 
+  test("merchants: rename keeps old spelling, merge moves transactions", async () => {
+    const save = (counterparty: string) =>
+      api(admin, "POST", "/api/transactions", {
+        kind: "expense",
+        accountId: bca.accounts[0].id,
+        amount: "20000",
+        counterparty,
+      })
+    const a = await save("SPBU 34.15807")
+    const list = async () =>
+      (await api(admin, "GET", "/api/counterparties")).data as J[]
+    const spbu = (await list()).find((c) => c.name === "SPBU 34.15807")
+    expect(spbu.transactionCount).toBe(1)
+    expect(spbu.categoryTrusted).toBe(false)
+
+    // Rename + pick a category: trusted at once, old name still matches.
+    const cats = (await api(admin, "GET", "/api/categories")).data as J[]
+    const transport = cats.find((c) => c.name === "Transport").id
+    const renamed = await api(
+      admin,
+      "PATCH",
+      `/api/counterparties/${spbu.id}`,
+      {
+        name: "Pertamina",
+        categoryId: transport,
+      },
+    )
+    expect(renamed.status).toBe(200)
+    expect(renamed.data.aliases).toContain("spbu 34.15807")
+    expect(renamed.data.categoryTrusted).toBe(true)
+    const tx = await api(admin, "GET", `/api/transactions/${a.data.id}`)
+    // The transaction keeps the name it was saved with.
+    expect(tx.data.counterparty.name).toBe("SPBU 34.15807")
+    expect(tx.data.counterparty.merchant).toBe("Pertamina")
+    // A scan can file a new spelling under the merchant it matched.
+    const filed = await api(admin, "POST", "/api/transactions", {
+      kind: "expense",
+      accountId: bca.accounts[0].id,
+      amount: "30000",
+      counterparty: "SPBU 31.99999",
+      counterpartyId: spbu.id,
+      categoryId: transport,
+    })
+    expect(filed.data.counterparty.name).toBe("SPBU 31.99999")
+    expect(filed.data.counterparty.merchant).toBe("Pertamina")
+    const draft = await api(admin, "POST", "/api/quick-parse", {
+      text: "spbu 34.15807 20k",
+    })
+    expect(draft.data.draft.categoryId).toBe(transport)
+
+    // Merge a duplicate into it.
+    const b = await save("Pom Bensin Serpong")
+    const dup = (await list()).find((c) => c.name === "Pom Bensin Serpong")
+    const merged = await api(
+      admin,
+      "POST",
+      `/api/counterparties/${dup.id}/merge`,
+      { into: spbu.id },
+    )
+    expect(merged.status).toBe(200)
+    expect(merged.data.transactionCount).toBe(3)
+    expect(merged.data.aliases).toContain("pom bensin serpong")
+    const moved = await api(admin, "GET", `/api/transactions/${b.data.id}`)
+    expect(moved.data.counterparty.name).toBe("Pom Bensin Serpong")
+    expect(moved.data.counterparty.merchant).toBe("Pertamina")
+    expect((await list()).some((c) => c.id === dup.id)).toBe(false)
+
+    // Renaming onto an existing name is refused; in-use delete is refused.
+    await save("Shell")
+    const clash = await api(admin, "PATCH", `/api/counterparties/${spbu.id}`, {
+      name: "shell",
+    })
+    expect(clash.status).toBe(409)
+    expect(
+      (await api(admin, "DELETE", `/api/counterparties/${spbu.id}`)).status,
+    ).toBe(409)
+    // Other users can't touch it.
+    expect(
+      (
+        await api(member, "PATCH", `/api/counterparties/${spbu.id}`, {
+          name: "x",
+        })
+      ).status,
+    ).toBe(404)
+  })
+
   test("quick parse: transfer and income", async () => {
     const t = (
       await api(admin, "POST", "/api/quick-parse", {

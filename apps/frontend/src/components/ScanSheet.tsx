@@ -421,6 +421,7 @@ function StatementReview({
           amount: r.tx.amount ?? "0",
           counterparty: r.tx.counterparty,
           counterpartyRaw: r.tx.counterpartyRaw,
+          counterpartyId: r.tx.counterpartyId,
           categoryId: r.categoryId || null,
           status: r.tx.flags.length > 0 ? "needs_review" : status,
           origin: originOf(receipt),

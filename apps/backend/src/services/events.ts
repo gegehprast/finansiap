@@ -25,6 +25,7 @@ export type ChangeScope =
   | "budgets"
   | "receipts"
   | "recurring"
+  | "counterparties"
   | "settings"
 
 export function userTopic(userId: string): string {

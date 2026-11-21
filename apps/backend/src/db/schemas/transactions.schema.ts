@@ -104,6 +104,11 @@ export const transactions = pgTable(
     counterpartyId: foreignId("counterparty_id", () => counterparties.id, {
       onDelete: "set null",
     }),
+    /**
+     * The name as written on this transaction ("SPBU 34.15807"). The linked
+     * counterparty is the merchant it is filed under ("Pertamina").
+     */
+    counterpartyLabel: text("counterparty_label"),
     categoryId: foreignId("category_id", () => categories.id, {
       onDelete: "set null",
     }),

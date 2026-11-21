@@ -51,6 +51,9 @@ export interface TxFormInitial {
   fee?: string | null
   counterparty?: string | null
   counterpartyRaw?: string | null
+  /** The merchant this name is filed under, and its name. */
+  counterpartyId?: string | null
+  merchant?: string | null
   categoryId?: string | null
   occurredAt?: string | null
   description?: string | null
@@ -72,6 +75,8 @@ export function initialFromDraft(d: Partial<DraftTx>): TxFormInitial {
     fee: d.fee ?? null,
     counterparty: d.counterparty ?? null,
     counterpartyRaw: d.counterpartyRaw ?? null,
+    counterpartyId: d.counterpartyId ?? null,
+    merchant: d.merchant ?? null,
     categoryId: d.categoryId ?? null,
     occurredAt: d.occurredAt ?? null,
     description: d.description ?? null,
@@ -106,6 +111,8 @@ export function initialFromTransaction(
         : null,
     fee: fee ? abs(fee.amount) : null,
     counterparty: t.counterparty?.name ?? null,
+    counterpartyId: t.counterparty?.id ?? null,
+    merchant: t.counterparty?.merchant ?? null,
     categoryId: t.category?.id ?? null,
     occurredAt: duplicate ? new Date().toISOString() : t.occurredAt,
     description: t.description,
@@ -250,6 +257,15 @@ export function TxForm({
   const flagged = (f: string) => flags.includes(f)
   const hasLines =
     items.length > 0 || BREAKDOWN.some(([k]) => breakdown[k].trim() !== "")
+  const sameName =
+    counterparty.trim().toLowerCase() ===
+    (initial.counterparty ?? "").trim().toLowerCase()
+  const filedUnder =
+    sameName &&
+    initial.merchant &&
+    initial.merchant.toLowerCase() !== counterparty.trim().toLowerCase()
+      ? initial.merchant
+      : null
   const linesTotal = sumLines(items, breakdown)
   // Editing items, tax or charges recomputes the total. Typing the total
   // directly leaves the lines alone (the warning below shows any gap).
@@ -303,6 +319,9 @@ export function TxForm({
           ? null
           : counterparty.trim() || null,
       counterpartyRaw: initial.counterpartyRaw ?? null,
+      // Still the name it came with: keep it filed under the same merchant.
+      // Typed a different name: let the server find (or make) the merchant.
+      counterpartyId: sameName ? (initial.counterpartyId ?? null) : null,
       categoryId:
         kind === "expense" || kind === "income" ? categoryId || null : null,
       description: description.trim() || null,
@@ -510,6 +529,13 @@ export function TxForm({
           <Field
             label={kind === "income" ? "From" : "Where / who"}
             flagged={flagged("counterparty")}
+            hint={
+              filedUnder ? (
+                <>
+                  Filed under <span className="text-muted">{filedUnder}</span>
+                </>
+              ) : undefined
+            }
           >
             <Input
               value={counterparty}

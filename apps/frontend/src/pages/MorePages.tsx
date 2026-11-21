@@ -13,6 +13,7 @@ import {
   PiggyBank,
   Repeat,
   ScanLine,
+  Store,
   Trash2,
   UserCog,
   Users,
@@ -57,7 +58,7 @@ import {
   useWallets,
 } from "@/lib/queries"
 
-function Back({ title }: { title: string }) {
+export function Back({ title }: { title: string }) {
   return (
     <div className="flex items-center gap-1 pt-1">
       <Link
@@ -122,6 +123,12 @@ export function MorePage() {
             href="/more/categories"
             icon={<FolderTree />}
             label="Categories"
+          />
+          <Row
+            href="/more/merchants"
+            icon={<Store />}
+            label="Merchants"
+            detail="what's remembered"
           />
           <Row href="/more/assets" icon={<Coins />} label="Assets & prices" />
           <Row href="/more/scans" icon={<ScanLine />} label="Scan history" />

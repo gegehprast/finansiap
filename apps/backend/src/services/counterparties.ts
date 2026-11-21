@@ -1,6 +1,21 @@
-import { and, desc, eq, sql } from "drizzle-orm"
-import { type Counterparty, counterparties } from "@/db/schemas"
-import type { DbOrTx } from "@/db/try"
+import { err, ok, type Result } from "@bunkit/result"
+import { and, desc, eq, isNull, ne, sql } from "drizzle-orm"
+import { z } from "zod"
+import {
+  type AppError,
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+} from "@/core/errors"
+import {
+  type Counterparty,
+  categories,
+  counterparties,
+  transactions,
+} from "@/db/schemas"
+import { type DbOrTx, dbTry } from "@/db/try"
+import { assertAccountsEditable } from "@/services/access"
+import { publishToUser } from "@/services/events"
 
 /** Normalise a merchant string for matching: "GRAB*FOOD #123" -> "grabfood". */
 export function normalizeName(raw: string): string {
@@ -78,6 +93,8 @@ export async function upsertCounterparty(
   userId: string,
   name: string,
   learn: {
+    /** File under this merchant (if it's the user's) instead of matching by name. */
+    id?: string | null
     categoryId?: string | null
     accountId?: string | null
     rawAlias?: string | null
@@ -86,7 +103,20 @@ export async function upsertCounterparty(
   },
 ): Promise<string> {
   const display = name.trim()
-  const existing = await matchCounterparty(db, userId, display)
+  const chosen = learn.id
+    ? ((
+        await db
+          .select()
+          .from(counterparties)
+          .where(
+            and(
+              eq(counterparties.id, learn.id),
+              eq(counterparties.userId, userId),
+            ),
+          )
+      )[0] ?? null)
+    : null
+  const existing = chosen ?? (await matchCounterparty(db, userId, display))
   const alias = learn.rawAlias?.trim().toLowerCase()
 
   if (existing) {
@@ -134,4 +164,283 @@ export async function upsertCounterparty(
     .returning({ id: counterparties.id })
   if (!created) throw new Error("Failed to create counterparty")
   return created.id
+}
+
+// ---------------------------------------------------------------------------
+// Merchants page: see and correct what is remembered
+// ---------------------------------------------------------------------------
+
+export const CounterpartySchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    /** Other spellings that match this merchant (lower-cased). */
+    aliases: z.array(z.string()),
+    categoryId: z.string().nullable(),
+    /** Agreed by enough saves to override the model's guess. */
+    categoryTrusted: z.boolean(),
+    accountId: z.string().nullable(),
+    useCount: z.number(),
+    lastUsedAt: z.string().nullable(),
+    transactionCount: z.number(),
+  })
+  .meta({ id: "Counterparty" })
+export type CounterpartyDto = z.infer<typeof CounterpartySchema>
+
+export const CounterpartyUpdateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120).optional(),
+    aliases: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
+    categoryId: z.uuid().nullable().optional(),
+    accountId: z.uuid().nullable().optional(),
+  })
+  .meta({ id: "CounterpartyUpdate" })
+
+function toDto(cp: Counterparty, transactionCount: number): CounterpartyDto {
+  return {
+    id: cp.id,
+    name: cp.name,
+    aliases: cp.aliases,
+    categoryId: cp.defaultCategoryId,
+    categoryTrusted: trustedCategory(cp) !== null,
+    accountId: cp.defaultAccountId,
+    useCount: cp.useCount,
+    lastUsedAt: cp.lastUsedAt?.toISOString() ?? null,
+    transactionCount,
+  }
+}
+
+const txCount = sql<number>`(
+  select count(*)::int from ${transactions}
+  where ${transactions.counterpartyId} = "counterparties"."id"
+    and ${transactions.deletedAt} is null
+)`
+
+export async function listCounterparties(
+  userId: string,
+): Promise<Result<CounterpartyDto[], AppError>> {
+  return dbTry(async (db) => {
+    const rows = await db
+      .select({ cp: counterparties, n: txCount })
+      .from(counterparties)
+      .where(eq(counterparties.userId, userId))
+      .orderBy(desc(counterparties.lastUsedAt), counterparties.name)
+    return rows.map((r) => toDto(r.cp, Number(r.n)))
+  }, "Failed to list merchants")
+}
+
+async function ownCounterparty(
+  db: DbOrTx,
+  userId: string,
+  id: string,
+): Promise<Counterparty> {
+  const [row] = await db
+    .select()
+    .from(counterparties)
+    .where(and(eq(counterparties.id, id), eq(counterparties.userId, userId)))
+  if (!row) throw new NotFoundError("Merchant not found")
+  return row
+}
+
+async function counterpartyDto(
+  db: DbOrTx,
+  userId: string,
+  id: string,
+): Promise<CounterpartyDto> {
+  const [row] = await db
+    .select({ cp: counterparties, n: txCount })
+    .from(counterparties)
+    .where(and(eq(counterparties.id, id), eq(counterparties.userId, userId)))
+  if (!row) throw new NotFoundError("Merchant not found")
+  return toDto(row.cp, Number(row.n))
+}
+
+const cleanAliases = (list: string[], name: string) =>
+  [...new Set(list.map((a) => a.trim().toLowerCase()).filter(Boolean))]
+    .filter((a) => a !== name.trim().toLowerCase())
+    .slice(0, 50)
+
+/**
+ * Correct a merchant. Renaming keeps the old name as an alias so receipts
+ * printed that way still match. A category picked here is trusted right away
+ * (the user chose it, not the model).
+ */
+export async function updateCounterparty(
+  userId: string,
+  id: string,
+  input: z.infer<typeof CounterpartyUpdateSchema>,
+): Promise<Result<CounterpartyDto, AppError>> {
+  const result = await dbTry(
+    (db) =>
+      db.transaction(async (tx) => {
+        const cp = await ownCounterparty(tx, userId, id)
+        const name = input.name ?? cp.name
+        if (name.toLowerCase() !== cp.name.toLowerCase()) {
+          const [clash] = await tx
+            .select({ id: counterparties.id })
+            .from(counterparties)
+            .where(
+              and(
+                eq(counterparties.userId, userId),
+                ne(counterparties.id, id),
+                sql`lower(${counterparties.name}) = ${name.toLowerCase()}`,
+              ),
+            )
+          if (clash) {
+            throw new ConflictError(
+              `"${name}" already exists. Merge into it instead.`,
+            )
+          }
+        }
+        if (input.categoryId) {
+          const [cat] = await tx
+            .select({ id: categories.id })
+            .from(categories)
+            .where(
+              and(
+                eq(categories.id, input.categoryId),
+                eq(categories.userId, userId),
+              ),
+            )
+          if (!cat) throw new NotFoundError("Category not found")
+        }
+        if (input.accountId) {
+          await assertAccountsEditable(tx, userId, [input.accountId])
+        }
+        const renamed = name !== cp.name
+        const aliases = cleanAliases(
+          [...(input.aliases ?? cp.aliases), ...(renamed ? [cp.name] : [])],
+          name,
+        )
+        const categoryChanged =
+          input.categoryId !== undefined &&
+          input.categoryId !== cp.defaultCategoryId
+        await tx
+          .update(counterparties)
+          .set({
+            name,
+            aliases,
+            ...(input.categoryId !== undefined
+              ? {
+                  defaultCategoryId: input.categoryId,
+                  categoryConfirmations: input.categoryId
+                    ? TRUSTED_CONFIRMATIONS
+                    : 1,
+                }
+              : {}),
+            ...(input.accountId !== undefined
+              ? { defaultAccountId: input.accountId }
+              : {}),
+            updatedAt: new Date(),
+          })
+          .where(eq(counterparties.id, id))
+        return {
+          dto: await counterpartyDto(tx, userId, id),
+          renamed,
+          categoryChanged,
+        }
+      }),
+    "Failed to update merchant",
+  )
+  if (result.isErr()) return err(result.error)
+  publishToUser(userId, {
+    type: "changed",
+    scopes: result.value.renamed
+      ? ["counterparties", "transactions"]
+      : ["counterparties"],
+  })
+  return ok(result.value.dto)
+}
+
+/**
+ * Merge `sourceId` into `targetId`: its transactions, spellings and use count
+ * move over, and it is deleted. The target keeps its own memory, filling gaps
+ * from the source.
+ */
+export async function mergeCounterparties(
+  userId: string,
+  sourceId: string,
+  targetId: string,
+): Promise<Result<CounterpartyDto, AppError>> {
+  if (sourceId === targetId) {
+    return err(new ValidationError("Pick a different merchant to merge into"))
+  }
+  const result = await dbTry(
+    (db) =>
+      db.transaction(async (tx) => {
+        const source = await ownCounterparty(tx, userId, sourceId)
+        const target = await ownCounterparty(tx, userId, targetId)
+        await tx
+          .update(transactions)
+          .set({ counterpartyId: targetId })
+          .where(eq(transactions.counterpartyId, sourceId))
+        const lastUsed = [source.lastUsedAt, target.lastUsedAt]
+          .filter((d): d is Date => d !== null)
+          .sort((a, b) => b.getTime() - a.getTime())[0]
+        await tx
+          .update(counterparties)
+          .set({
+            aliases: cleanAliases(
+              [...target.aliases, source.name, ...source.aliases],
+              target.name,
+            ),
+            defaultCategoryId:
+              target.defaultCategoryId ?? source.defaultCategoryId,
+            categoryConfirmations: target.defaultCategoryId
+              ? target.categoryConfirmations
+              : source.categoryConfirmations,
+            defaultAccountId:
+              target.defaultAccountId ?? source.defaultAccountId,
+            useCount: target.useCount + source.useCount,
+            lastUsedAt: lastUsed ?? null,
+            updatedAt: new Date(),
+          })
+          .where(eq(counterparties.id, targetId))
+        await tx.delete(counterparties).where(eq(counterparties.id, sourceId))
+        return counterpartyDto(tx, userId, targetId)
+      }),
+    "Failed to merge merchants",
+  )
+  if (result.isErr()) return err(result.error)
+  publishToUser(userId, {
+    type: "changed",
+    scopes: ["counterparties", "transactions"],
+  })
+  return result
+}
+
+/**
+ * Delete a merchant nothing uses any more. One with transactions would leave
+ * them nameless, so those are merged instead.
+ */
+export async function deleteCounterparty(
+  userId: string,
+  id: string,
+): Promise<Result<void, AppError>> {
+  const result = await dbTry(
+    (db) =>
+      db.transaction(async (tx) => {
+        await ownCounterparty(tx, userId, id)
+        const [used] = await tx
+          .select({ id: transactions.id })
+          .from(transactions)
+          .where(
+            and(
+              eq(transactions.counterpartyId, id),
+              isNull(transactions.deletedAt),
+            ),
+          )
+          .limit(1)
+        if (used) {
+          throw new ConflictError(
+            "Transactions still use this merchant. Merge it into another one instead.",
+          )
+        }
+        await tx.delete(counterparties).where(eq(counterparties.id, id))
+      }),
+    "Failed to delete merchant",
+  )
+  if (result.isErr()) return err(result.error)
+  publishToUser(userId, { type: "changed", scopes: ["counterparties"] })
+  return ok(undefined)
 }

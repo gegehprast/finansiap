@@ -15,6 +15,7 @@ import { extractTransfer, looksLikeReceiptText } from "@/lib/scan"
 import { ActivityPage } from "@/pages/ActivityPage"
 import { AuthPage } from "@/pages/AuthPage"
 import { HomePage } from "@/pages/HomePage"
+import { MerchantsPage } from "@/pages/MerchantsPage"
 import {
   AdminPage,
   AssetsPage,
@@ -78,6 +79,7 @@ function Shell() {
           <Route path="/more/budgets" component={BudgetsPage} />
           <Route path="/more/recurring" component={RecurringPage} />
           <Route path="/more/categories" component={CategoriesPage} />
+          <Route path="/more/merchants" component={MerchantsPage} />
           <Route path="/more/assets" component={AssetsPage} />
           <Route path="/more/scans" component={ScansPage} />
           <Route path="/more/model" component={ModelPage} />

@@ -5,6 +5,7 @@ import "@/routes/auth.routes"
 import "@/routes/wallets.routes"
 import "@/routes/transactions.routes"
 import "@/routes/receipts.routes"
+import "@/routes/counterparties.routes"
 
 // WebSocket
 import "@/routes/events.websocket"

@@ -76,7 +76,7 @@ Rules for numbers:
 - For statementRows use negative amounts for money going out and positive for money coming in.
 
 Rules for text:
-- merchant: clean brand name ("Starbucks", "Indomaret"). merchantRaw: the name exactly as printed.
+- merchant: the store name as printed at the top, on one line, without address or phone ("SPBU 34.15807", "Starbucks Plaza Senayan", "Indomaret"). Not a product name. merchantRaw: the header text exactly as printed.
 - date as YYYY-MM-DD, time as HH:MM (24h). If the year is missing assume the most recent past date. Today is ${ctx.today}.
 - currency: ISO 4217 code (USD, IDR, EUR...) or token ticker (BTC, USDC). If no symbol is shown, use ${ctx.displayCurrency} only when the amounts clearly fit it, otherwise null.
 - paymentMethod: one of cash, card, ewallet, bank_transfer, qris, crypto, other, or null. paymentProvider: e.g. "GoPay", "OVO", "BCA", "Visa".

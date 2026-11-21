@@ -251,6 +251,8 @@ export async function quickParse(
     counterparty:
       kind === "transfer" ? null : (cp?.name ?? (description || null)),
     counterpartyRaw: null,
+    counterpartyId: kind === "transfer" ? null : (cp?.id ?? null),
+    merchant: kind === "transfer" ? null : (cp?.name ?? null),
     categoryId,
     description: kind === "transfer" ? description || null : null,
     note: null,
