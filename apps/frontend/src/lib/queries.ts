@@ -175,6 +175,10 @@ export function categoriesFor(
 
 export interface TxFilter {
   walletId?: string
+  /** Comma-separated lists (multi-select filters). */
+  walletIds?: string
+  categoryIds?: string
+  kinds?: string
   accountId?: string
   categoryId?: string
   counterpartyId?: string

@@ -1,6 +1,7 @@
 import { Download, Search, X } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { useSearch } from "wouter"
+import { MultiPick } from "@/components/MultiPick"
 import { TxList } from "@/components/TxList"
 import {
   Button,
@@ -8,7 +9,6 @@ import {
   Chip,
   Empty,
   IconButton,
-  Select,
   Spinner,
   useToast,
 } from "@/components/ui"
@@ -20,18 +20,28 @@ import {
   useWallets,
 } from "@/lib/queries"
 
-type Tab = "all" | "needs_review" | "expense" | "income" | "transfer"
+type KindChip = "expense" | "income" | "transfer"
+const KIND_CHIPS: Array<[KindChip, string]> = [
+  ["expense", "Expenses"],
+  ["income", "Income"],
+  ["transfer", "Transfers"],
+]
 
 export function ActivityPage() {
   const search = useSearch()
   const params = new URLSearchParams(search)
-  const [tab, setTab] = useState<Tab>(
-    params.get("status") === "needs_review" ? "needs_review" : "all",
-  )
+  const [review, setReview] = useState(params.get("status") === "needs_review")
+  const [kinds, setKinds] = useState<KindChip[]>([])
   const [q, setQ] = useState("")
   const [debouncedQ, setDebouncedQ] = useState("")
-  const [walletId, setWalletId] = useState(params.get("wallet") ?? "")
-  const [categoryId, setCategoryId] = useState(params.get("category") ?? "")
+  const [walletIds, setWalletIds] = useState<string[]>(() => {
+    const w = params.get("wallet")
+    return w ? [w] : []
+  })
+  const [categoryIds, setCategoryIds] = useState<string[]>(() => {
+    const c = params.get("category")
+    return c ? [c] : []
+  })
   const wallets = useWallets()
   const categories = useCategories()
   const toast = useToast()
@@ -44,12 +54,20 @@ export function ActivityPage() {
   const filter = useMemo<TxFilter>(() => {
     const f: TxFilter = {}
     if (debouncedQ) f.q = debouncedQ
-    if (walletId) f.walletId = walletId
-    if (categoryId) f.categoryId = categoryId
-    if (tab === "needs_review") f.status = "needs_review"
-    else if (tab !== "all") f.kind = tab
+    if (walletIds.length) f.walletIds = walletIds.join(",")
+    if (categoryIds.length) f.categoryIds = categoryIds.join(",")
+    if (kinds.length)
+      // A cross-currency transfer is stored as an exchange.
+      f.kinds = kinds
+        .flatMap((k) => (k === "transfer" ? ["transfer", "exchange"] : [k]))
+        .join(",")
+    if (review) f.status = "needs_review"
     return f
-  }, [debouncedQ, walletId, categoryId, tab])
+  }, [debouncedQ, walletIds, categoryIds, kinds, review])
+  const anyFilter =
+    review || kinds.length > 0 || walletIds.length > 0 || categoryIds.length > 0
+  const toggleKind = (k: KindChip) =>
+    setKinds(kinds.includes(k) ? kinds.filter((x) => x !== k) : [...kinds, k])
 
   const list = useTransactions(filter)
   const items = list.data?.pages.flatMap((p) => p.items) ?? []
@@ -103,19 +121,23 @@ export function ActivityPage() {
       </div>
 
       <div className="scrollbar-none -mx-4 flex gap-1.5 overflow-x-auto px-4">
-        {(
-          [
-            ["all", "All"],
-            ["needs_review", "To review"],
-            ["expense", "Expenses"],
-            ["income", "Income"],
-            ["transfer", "Transfers"],
-          ] as Array<[Tab, string]>
-        ).map(([value, label]) => (
+        <Chip
+          active={!review && kinds.length === 0}
+          onClick={() => {
+            setReview(false)
+            setKinds([])
+          }}
+        >
+          All
+        </Chip>
+        <Chip active={review} onClick={() => setReview(!review)}>
+          To review
+        </Chip>
+        {KIND_CHIPS.map(([value, label]) => (
           <Chip
             key={value}
-            active={tab === value}
-            onClick={() => setTab(value)}
+            active={kinds.includes(value)}
+            onClick={() => toggleKind(value)}
           >
             {label}
           </Chip>
@@ -123,35 +145,50 @@ export function ActivityPage() {
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        <Select
-          value={walletId}
-          onChange={(e) => setWalletId(e.target.value)}
-          aria-label="Wallet filter"
-          className="h-10 text-sm"
-        >
-          <option value="">All wallets</option>
-          {wallets.data?.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.name}
-            </option>
-          ))}
-        </Select>
-        <Select
-          value={categoryId}
-          onChange={(e) => setCategoryId(e.target.value)}
-          aria-label="Category filter"
-          className="h-10 text-sm"
-        >
-          <option value="">All categories</option>
-          {categories.data
-            ?.filter((c) => !c.archived)
-            .map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.icon} {c.name}
-              </option>
-            ))}
-        </Select>
+        <MultiPick
+          title="Wallets"
+          allLabel="All wallets"
+          noun="wallets"
+          value={walletIds}
+          onChange={setWalletIds}
+          options={(wallets.data ?? []).map((w) => ({
+            value: w.id,
+            label: w.name,
+          }))}
+        />
+        <MultiPick
+          title="Categories"
+          allLabel="All categories"
+          noun="categories"
+          value={categoryIds}
+          onChange={setCategoryIds}
+          options={[
+            ...(categories.data ?? [])
+              .filter((c) => !c.archived)
+              .map((c) => ({
+                value: c.id,
+                label: c.name,
+                icon: c.icon ?? undefined,
+                group: c.kind === "income" ? "Income" : "Expense",
+              })),
+            { value: "none", label: "Uncategorised", group: "Other" },
+          ]}
+        />
       </div>
+      {anyFilter ? (
+        <button
+          type="button"
+          onClick={() => {
+            setReview(false)
+            setKinds([])
+            setWalletIds([])
+            setCategoryIds([])
+          }}
+          className="-mt-1 px-1 text-[13px] text-muted hover:text-ink"
+        >
+          Clear filters
+        </button>
+      ) : null}
 
       {list.isLoading ? (
         <div className="flex justify-center py-10">
@@ -161,7 +198,7 @@ export function ActivityPage() {
         <Card>
           <Empty
             title={
-              tab === "needs_review"
+              review && !debouncedQ && kinds.length === 0
                 ? "Nothing to review 🎉"
                 : "No transactions"
             }

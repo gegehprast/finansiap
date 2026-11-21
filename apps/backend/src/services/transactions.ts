@@ -688,8 +688,22 @@ export async function setTransactionDeleted(
 // Queries
 // ---------------------------------------------------------------------------
 
+const UUID =
+  "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+/** Comma-separated list in a query string ("a,b,c"). */
+const commaList = (item: string) =>
+  z.string().regex(new RegExp(`^(${item})(,(${item}))*$`), "Invalid list")
+const splitList = (v: string | undefined): string[] =>
+  v ? [...new Set(v.split(","))] : []
+
 export const TransactionFilterSchema = z.object({
   walletId: z.uuid().optional(),
+  /** Several wallets: "id1,id2". */
+  walletIds: commaList(UUID).optional(),
+  /** Several categories; "none" = uncategorised. */
+  categoryIds: commaList(`${UUID}|none`).optional(),
+  /** Several kinds: "expense,income". */
+  kinds: commaList(TX_KINDS.join("|")).optional(),
   accountId: z.uuid().optional(),
   categoryId: z.uuid().optional(),
   counterpartyId: z.uuid().optional(),
@@ -718,9 +732,12 @@ export async function listTransactions(
     const roles = await walletRoles(db, userId)
     const walletIds = [...roles.keys()]
     if (walletIds.length === 0) return { items: [], nextCursor: null }
-    const visibleWallets = filter.walletId
-      ? walletIds.filter((w) => w === filter.walletId)
-      : walletIds
+    const pickedWallets = splitList(filter.walletIds)
+    const visibleWallets = walletIds.filter(
+      (w) =>
+        (!filter.walletId || w === filter.walletId) &&
+        (pickedWallets.length === 0 || pickedWallets.includes(w)),
+    )
     if (visibleWallets.length === 0) return { items: [], nextCursor: null }
 
     const legFilter: SQL[] = [inArray(accounts.walletId, visibleWallets)]
@@ -735,10 +752,24 @@ export async function listTransactions(
     ]
     if (filter.categoryId)
       conditions.push(eq(transactions.categoryId, filter.categoryId))
+    const pickedCategories = splitList(filter.categoryIds)
+    if (pickedCategories.length) {
+      const ids = pickedCategories.filter((c) => c !== "none")
+      const anyOf = or(
+        ...(ids.length ? [inArray(transactions.categoryId, ids)] : []),
+        ...(pickedCategories.includes("none")
+          ? [isNull(transactions.categoryId)]
+          : []),
+      )
+      if (anyOf) conditions.push(anyOf)
+    }
     if (filter.counterpartyId) {
       conditions.push(eq(transactions.counterpartyId, filter.counterpartyId))
     }
     if (filter.kind) conditions.push(eq(transactions.kind, filter.kind))
+    const pickedKinds = splitList(filter.kinds) as TxKind[]
+    if (pickedKinds.length)
+      conditions.push(inArray(transactions.kind, pickedKinds))
     if (filter.status) conditions.push(eq(transactions.status, filter.status))
     if (filter.origin) conditions.push(eq(transactions.origin, filter.origin))
     if (filter.tag)

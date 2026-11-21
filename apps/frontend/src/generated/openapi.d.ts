@@ -1049,7 +1049,7 @@ export interface components {
              * @constant
              */
             status: "ok";
-            /** @example 2026-11-21T15:50:41.268Z */
+            /** @example 2026-11-21T17:08:26.116Z */
             timestamp: string;
             /** @example 123.456 */
             uptime: number;
@@ -3486,6 +3486,9 @@ export interface operations {
         parameters: {
             query?: {
                 walletId?: string;
+                walletIds?: string;
+                categoryIds?: string;
+                kinds?: string;
                 accountId?: string;
                 categoryId?: string;
                 counterpartyId?: string;
@@ -4179,6 +4182,9 @@ export interface operations {
         parameters: {
             query?: {
                 walletId?: string;
+                walletIds?: string;
+                categoryIds?: string;
+                kinds?: string;
                 accountId?: string;
                 categoryId?: string;
                 counterpartyId?: string;

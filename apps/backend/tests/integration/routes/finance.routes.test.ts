@@ -313,6 +313,35 @@ describe("wallets and transactions", () => {
     await api(admin, "DELETE", `/api/transactions/${res.data.id}`)
   })
 
+  test("filters take several wallets, categories and kinds", async () => {
+    const ids = (q: string) =>
+      api(admin, "GET", `/api/transactions?limit=200&${q}`).then(
+        (r) => r.data.items as J[],
+      )
+    const bcaOnly = await ids(`walletIds=${bca.id}`)
+    const gopayOnly = await ids(`walletIds=${gopay.id}`)
+    const both = await ids(`walletIds=${bca.id},${gopay.id}`)
+    expect(both.length).toBeGreaterThan(0)
+    for (const t of [...bcaOnly, ...gopayOnly])
+      expect(both.map((x) => x.id)).toContain(t.id)
+
+    const kinds = await ids("kinds=expense,transfer")
+    expect(kinds.length).toBeGreaterThan(0)
+    for (const t of kinds) expect(["expense", "transfer"]).toContain(t.kind)
+
+    const food = await ids(`categoryIds=${foodId}`)
+    const foodOrNone = await ids(`categoryIds=${foodId},none`)
+    expect(food.length).toBeGreaterThan(0)
+    expect(foodOrNone.length).toBeGreaterThan(food.length)
+    for (const t of foodOrNone)
+      expect([foodId, undefined]).toContain(t.category?.id)
+
+    expect(
+      (await api(admin, "GET", "/api/transactions?kinds=expense,banana"))
+        .status,
+    ).toBe(400)
+  })
+
   test("validation: same account, cross-asset without toAmount, zero amount", async () => {
     const same = await api(admin, "POST", "/api/transactions", {
       kind: "transfer",
