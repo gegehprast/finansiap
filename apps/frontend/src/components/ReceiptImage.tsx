@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react"
-import { cx, Sheet } from "@/components/ui"
+import { ImageViewer } from "@/components/ImageViewer"
+import { cx } from "@/components/ui"
 import { authFetch } from "@/lib/api"
 
-/** Auth-protected receipt page image (fetched as a blob). Tap to zoom. */
+/** Auth-protected receipt page image (fetched as a blob). Tap to open full screen and zoom. */
 export function ReceiptImage({
   receiptId,
   page = 0,
@@ -64,9 +65,12 @@ export function ReceiptImage({
           }
         />
       </button>
-      <Sheet open={zoom} onClose={() => setZoom(false)} title="Receipt" wide>
-        <img src={url} alt="Receipt" className="w-full rounded-xl" />
-      </Sheet>
+      <ImageViewer
+        src={url}
+        alt="Receipt"
+        open={zoom}
+        onClose={() => setZoom(false)}
+      />
     </>
   )
 }

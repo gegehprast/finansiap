@@ -342,7 +342,7 @@ export function Empty({
  */
 let scrollLocks = 0
 
-function lockPageScroll(): () => void {
+export function lockPageScroll(): () => void {
   scrollLocks++
   document.body.style.overflow = "hidden"
   let released = false
@@ -402,7 +402,7 @@ if (typeof window !== "undefined") {
   })
 }
 
-function useBackToClose(open: boolean, onClose: () => void): void {
+export function useBackToClose(open: boolean, onClose: () => void): void {
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
   useEffect(() => {
