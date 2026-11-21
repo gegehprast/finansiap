@@ -343,7 +343,7 @@ export function TxForm({
           .map((i) => ({
             kind: "item" as const,
             name: i.name.trim(),
-            quantity: i.quantity || null,
+            quantity: normalizeQuantity(i.quantity),
             amount: i.amount.trim(),
           })),
         ...BREAKDOWN.filter(([k]) => Number(breakdown[k]) > 0).map(
@@ -812,6 +812,13 @@ export function normalizeAmount(v: string): string {
   return s
 }
 
+/** "28,43" -> "28.43". Quantities have no thousands, so a comma is decimal. */
+function normalizeQuantity(v: string | null): string | null {
+  const s = v?.trim() ?? ""
+  if (!s) return null
+  return /^\d+,\d+$/.test(s) ? s.replace(",", ".") : s
+}
+
 function AccountPicker({
   label,
   options,
@@ -925,7 +932,7 @@ function LineItems({
               onChange={(e) => update(i, { quantity: e.target.value || null })}
               placeholder="1"
               inputMode="decimal"
-              className="w-12 px-2 text-center"
+              className="w-16 px-1.5 text-center"
               aria-label="Quantity"
             />
             <Input
