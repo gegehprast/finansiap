@@ -327,6 +327,25 @@ function bestWalletByName(
   return best?.w ?? null
 }
 
+/**
+ * The category this merchant was last saved with wins over the model's guess
+ * (it reflects how the user files things). When the two disagree, flag it so
+ * the review shows "check" instead of silently keeping one.
+ */
+function pickCategory(
+  ctx: ResolveContext,
+  cp: { defaultCategoryId: string | null } | null,
+  guess: string | null,
+  kind: "expense" | "income",
+  flags: Set<string>,
+): string | null {
+  const guessed = categoryByGuess(ctx, guess, kind)
+  const learned = cp?.defaultCategoryId ?? null
+  if (!learned && !guessed) flags.add("categoryId")
+  if (learned && guessed && learned !== guessed) flags.add("categoryId")
+  return learned ?? guessed
+}
+
 function categoryByGuess(
   ctx: ResolveContext,
   guess: string | null,
@@ -575,9 +594,7 @@ async function resolveReceipt(
   }
   if (!merchant || (x.confidenceMerchant ?? 1) < LOW) flags.add("counterparty")
 
-  const categoryId =
-    cp?.defaultCategoryId ?? categoryByGuess(ctx, x.categoryGuess, "expense")
-  if (!categoryId) flags.add("categoryId")
+  const categoryId = pickCategory(ctx, cp, x.categoryGuess, "expense", flags)
 
   const lineItems: DraftTx["lineItems"] = x.items
     .filter((i) => i.name && i.total !== null)
@@ -682,9 +699,7 @@ async function resolveTransfer(
     if (!account || !w) flags.add("accountId")
     const name = x.fromName ?? x.fromAccount
     const cp = name ? await matchCounterparty(db, ctx.userId, name) : null
-    const categoryId =
-      cp?.defaultCategoryId ?? categoryByGuess(ctx, x.categoryGuess, "income")
-    if (!categoryId) flags.add("categoryId")
+    const categoryId = pickCategory(ctx, cp, x.categoryGuess, "income", flags)
     return {
       ...base,
       kind: "income",
@@ -707,9 +722,7 @@ async function resolveTransfer(
   if (!account || !w) flags.add("accountId")
   const name = x.toName ?? x.toAccount ?? x.merchant
   const cp = name ? await matchCounterparty(db, ctx.userId, name) : null
-  const categoryId =
-    cp?.defaultCategoryId ?? categoryByGuess(ctx, x.categoryGuess, "expense")
-  if (!categoryId) flags.add("categoryId")
+  const categoryId = pickCategory(ctx, cp, x.categoryGuess, "expense", flags)
   const decimals = account?.decimals ?? 2
   return {
     ...base,
