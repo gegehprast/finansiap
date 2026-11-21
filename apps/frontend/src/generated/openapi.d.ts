@@ -589,6 +589,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/platforms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Marketplaces / apps you've bought through */
+        get: operations["listPlatforms"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reports/net-worth": {
         parameters: {
             query?: never;
@@ -933,6 +950,7 @@ export interface components {
             counterparty?: string | null;
             counterpartyRaw?: string | null;
             counterpartyId?: string | null;
+            platform?: string | null;
             categoryId?: string | null;
             note?: string | null;
             tags?: string[];
@@ -950,7 +968,7 @@ export interface components {
             fee?: string | null;
             lineItems?: {
                 /** @enum {string} */
-                kind?: "item" | "tax" | "service" | "tip" | "discount";
+                kind?: "item" | "tax" | "service" | "shipping" | "tip" | "discount";
                 name: string;
                 quantity?: string | null;
                 amount: string;
@@ -972,6 +990,7 @@ export interface components {
                 counterparty?: string | null;
                 counterpartyRaw?: string | null;
                 counterpartyId?: string | null;
+                platform?: string | null;
                 categoryId?: string | null;
                 note?: string | null;
                 tags?: string[];
@@ -988,7 +1007,7 @@ export interface components {
                 fee?: string | null;
                 lineItems?: {
                     /** @enum {string} */
-                    kind?: "item" | "tax" | "service" | "tip" | "discount";
+                    kind?: "item" | "tax" | "service" | "shipping" | "tip" | "discount";
                     name: string;
                     quantity?: string | null;
                     amount: string;
@@ -1030,7 +1049,7 @@ export interface components {
              * @constant
              */
             status: "ok";
-            /** @example 2026-11-21T15:38:27.994Z */
+            /** @example 2026-11-21T15:50:41.268Z */
             timestamp: string;
             /** @example 123.456 */
             uptime: number;
@@ -1123,6 +1142,7 @@ export interface components {
                 name: string;
                 merchant: string;
             } | null;
+            platform: string | null;
             category: {
                 id: string;
                 name: string;
@@ -1156,7 +1176,7 @@ export interface components {
             lineItems: {
                 id: string;
                 /** @enum {string} */
-                kind: "item" | "tax" | "service" | "tip" | "discount";
+                kind: "item" | "tax" | "service" | "shipping" | "tip" | "discount";
                 name: string;
                 quantity: string | null;
                 amount: string;
@@ -1295,6 +1315,8 @@ export interface components {
                 counterpartyId: string | null;
                 /** @default null */
                 merchant: string | null;
+                /** @default null */
+                platform: string | null;
                 categoryId: string | null;
                 description: string | null;
                 note: string | null;
@@ -1306,7 +1328,7 @@ export interface components {
                 currency: string | null;
                 lineItems: {
                     /** @enum {string} */
-                    kind: "item" | "tax" | "service" | "tip" | "discount";
+                    kind: "item" | "tax" | "service" | "shipping" | "tip" | "discount";
                     name: string;
                     quantity: string | null;
                     amount: string;
@@ -4072,6 +4094,8 @@ export interface operations {
                             counterpartyId: string | null;
                             /** @default null */
                             merchant: string | null;
+                            /** @default null */
+                            platform: string | null;
                             categoryId: string | null;
                             description: string | null;
                             note: string | null;
@@ -4083,7 +4107,7 @@ export interface operations {
                             currency: string | null;
                             lineItems: {
                                 /** @enum {string} */
-                                kind: "item" | "tax" | "service" | "tip" | "discount";
+                                kind: "item" | "tax" | "service" | "shipping" | "tip" | "discount";
                                 name: string;
                                 quantity: string | null;
                                 amount: string;
@@ -4429,6 +4453,57 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["BadRequestErrorResponse"];
+                };
+            };
+            /** @description Unauthorized - Authentication required or failed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Authentication required",
+                     *       "code": "UNAUTHORIZED"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["UnauthorizedErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error - Unexpected server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Internal server error",
+                     *       "code": "INTERNAL_ERROR",
+                     *       "details": "Stack trace or error details for debugging"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["InternalServerErrorResponse"];
+                };
+            };
+        };
+    };
+    listPlatforms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 200 response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
                 };
             };
             /** @description Unauthorized - Authentication required or failed */
@@ -4959,6 +5034,7 @@ export interface operations {
                         counterparty?: string | null;
                         counterpartyRaw?: string | null;
                         counterpartyId?: string | null;
+                        platform?: string | null;
                         categoryId?: string | null;
                         note?: string | null;
                         tags?: string[];
@@ -4975,7 +5051,7 @@ export interface operations {
                         fee?: string | null;
                         lineItems?: {
                             /** @enum {string} */
-                            kind?: "item" | "tax" | "service" | "tip" | "discount";
+                            kind?: "item" | "tax" | "service" | "shipping" | "tip" | "discount";
                             name: string;
                             quantity?: string | null;
                             amount: string;

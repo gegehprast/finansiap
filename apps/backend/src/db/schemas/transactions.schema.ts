@@ -109,6 +109,8 @@ export const transactions = pgTable(
      * counterparty is the merchant it is filed under ("Pertamina").
      */
     counterpartyLabel: text("counterparty_label"),
+    /** Marketplace / app it went through ("Tokopedia"); the counterparty is the seller. */
+    platform: text("platform"),
     categoryId: foreignId("category_id", () => categories.id, {
       onDelete: "set null",
     }),

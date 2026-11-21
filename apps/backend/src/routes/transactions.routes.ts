@@ -40,6 +40,7 @@ import {
   createTransaction,
   createTransactions,
   getTransaction,
+  listPlatforms,
   listTransactions,
   setTransactionDeleted,
   setTransactionStatus,
@@ -315,6 +316,21 @@ createRoute("GET", "/api/reports/trend")
   .response(TrendSchema)
   .handler(async ({ ctx, query, res }) => {
     const result = await trend(requireUserId(ctx), query)
+    if (result.isErr()) return fail(res, result.error)
+    return res.ok(result.value)
+  })
+
+createRoute("GET", "/api/platforms")
+  .openapi({
+    operationId: "listPlatforms",
+    summary: "Marketplaces / apps you've bought through",
+    tags: ["Transactions"],
+  })
+  .security()
+  .middlewares(authMiddleware())
+  .response(z.array(z.string()))
+  .handler(async ({ ctx, res }) => {
+    const result = await listPlatforms(requireUserId(ctx))
     if (result.isErr()) return fail(res, result.error)
     return res.ok(result.value)
   })

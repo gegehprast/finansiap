@@ -76,6 +76,8 @@ export const TransactionInputSchema = z
      * looking `counterparty` up by name. `counterparty` stays the label.
      */
     counterpartyId: z.uuid().nullish(),
+    /** Marketplace / app it was bought through ("Tokopedia"). */
+    platform: z.string().trim().max(60).nullish(),
     categoryId: z.uuid().nullish(),
     note: z.string().max(5000).nullish(),
     tags: z.array(z.string().trim().min(1).max(50)).max(20).optional(),
@@ -130,6 +132,7 @@ export const TransactionSchema = z
         merchant: z.string(),
       })
       .nullable(),
+    platform: z.string().nullable(),
     category: z
       .object({
         id: z.string(),
@@ -444,6 +447,7 @@ export async function createTransactionInTx(
       description: input.description ?? null,
       counterpartyId,
       counterpartyLabel: counterpartyId ? (input.counterparty ?? null) : null,
+      platform: input.platform || null,
       categoryId: input.categoryId ?? null,
       note: input.note ?? null,
       tags: input.tags ?? [],
@@ -600,6 +604,7 @@ export async function updateTransaction(
             counterpartyLabel: counterpartyId
               ? (input.counterparty ?? null)
               : null,
+            platform: input.platform || null,
             categoryId: input.categoryId ?? null,
             note: input.note ?? null,
             tags: input.tags ?? [],
@@ -749,6 +754,7 @@ export async function listTransactions(
         ilike(transactions.note, like),
         ilike(counterparties.name, like),
         ilike(transactions.counterpartyLabel, like),
+        ilike(transactions.platform, like),
         ilike(categories.name, like),
         sql`EXISTS (SELECT 1 FROM ${lineItems} WHERE ${lineItems.transactionId} = ${transactions.id} AND ${lineItems.name} ILIKE ${like})`,
       )
@@ -888,6 +894,7 @@ export async function loadTransactionDtos(
               merchant: h.cpName,
             }
           : null,
+      platform: h.tx.platform,
       category:
         h.tx.categoryId && h.catName
           ? {
@@ -946,6 +953,7 @@ export function dtoToInput(dto: TransactionDto): TransactionInput {
     description: dto.description,
     counterparty: dto.counterparty?.name ?? null,
     counterpartyId: dto.counterparty?.id ?? null,
+    platform: dto.platform,
     categoryId: dto.category?.id ?? null,
     note: dto.note,
     tags: dto.tags,
@@ -979,4 +987,26 @@ export function dtoToInput(dto: TransactionDto): TransactionInput {
         : abs(leg?.amount ?? "0"),
     fee: fee ? abs(fee.amount) : null,
   }
+}
+
+/** Platforms the user has bought through, most used first (form suggestions). */
+export async function listPlatforms(
+  userId: string,
+): Promise<Result<string[], AppError>> {
+  return dbTry(async (db) => {
+    const rows = await db
+      .select({ name: transactions.platform })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.createdBy, userId),
+          isNull(transactions.deletedAt),
+          sql`${transactions.platform} IS NOT NULL`,
+        ),
+      )
+      .groupBy(transactions.platform)
+      .orderBy(sql`count(*) DESC`, sql`max(${transactions.occurredAt}) DESC`)
+      .limit(30)
+    return rows.map((r) => r.name).filter((n): n is string => !!n)
+  }, "Failed to list platforms")
 }

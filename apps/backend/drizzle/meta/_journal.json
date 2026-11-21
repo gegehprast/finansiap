@@ -29,6 +29,13 @@
             "when": 1795274258014,
             "tag": "0003_counterparty_label",
             "breakpoints": true
+        },
+        {
+            "idx": 4,
+            "version": "7",
+            "when": 1795276218854,
+            "tag": "0004_transaction_platform",
+            "breakpoints": true
         }
     ]
 }

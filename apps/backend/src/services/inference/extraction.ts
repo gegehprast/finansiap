@@ -54,8 +54,12 @@ export const ExtractionSchema = z.object({
   subtotal: num,
   tax: num,
   serviceCharge: num,
+  /** Shipping, delivery insurance, platform / admin / packaging fees. */
+  shipping: num,
   tip: num,
   discount: num,
+  /** Marketplace or app the order went through (Tokopedia, GoFood…). */
+  platform: str,
   items: z
     .array(
       z.object({
@@ -141,8 +145,10 @@ export const EXTRACTION_JSON_SCHEMA = {
     subtotal: nullable("number"),
     tax: nullable("number"),
     serviceCharge: nullable("number"),
+    shipping: nullable("number"),
     tip: nullable("number"),
     discount: nullable("number"),
+    platform: nullable("string"),
     items: {
       type: "array",
       items: {
@@ -209,8 +215,10 @@ export const EXTRACTION_JSON_SCHEMA = {
     "subtotal",
     "tax",
     "serviceCharge",
+    "shipping",
     "tip",
     "discount",
+    "platform",
     "items",
     "paymentMethod",
     "paymentProvider",
@@ -293,6 +301,7 @@ function rescaleTotal(x: Extraction): boolean {
     x.items.reduce((s, i) => s + (i.total ?? 0), 0) +
     (x.tax ?? 0) +
     (x.serviceCharge ?? 0) +
+    (x.shipping ?? 0) +
     (x.tip ?? 0) -
     Math.abs(x.discount ?? 0)
   const candidates = [lines, x.subtotal].filter(
@@ -311,6 +320,7 @@ function rescaleAll(x: Extraction): boolean {
     x.subtotal,
     x.tax,
     x.serviceCharge,
+    x.shipping,
     x.tip,
     x.discount,
     x.fee,
@@ -327,6 +337,7 @@ function scaleAll(x: Extraction): void {
   x.subtotal = scale(x.subtotal)
   x.tax = scale(x.tax)
   x.serviceCharge = scale(x.serviceCharge)
+  x.shipping = scale(x.shipping)
   x.tip = scale(x.tip)
   x.discount = scale(x.discount)
   x.fee = scale(x.fee)
@@ -334,6 +345,28 @@ function scaleAll(x: Extraction): void {
     item.total = scale(item.total)
     item.unitPrice = scale(item.unitPrice)
   }
+}
+
+/**
+ * Tax already inside the item prices (Indonesian minimarkets print
+ * "DPP= 12,716 PPN= 1,526" under a total that already includes it). True
+ * when the items match the total without the tax and not with it.
+ */
+export function taxIncludedInItems(x: Extraction): boolean {
+  if (!x.tax || x.tax <= 0 || x.total === null || x.items.length === 0)
+    return false
+  const itemsSum = x.items.reduce((s, i) => s + (i.total ?? 0), 0)
+  const rest =
+    itemsSum +
+    (x.serviceCharge ?? 0) +
+    (x.shipping ?? 0) +
+    (x.tip ?? 0) -
+    Math.abs(x.discount ?? 0)
+  const tolerance = Math.max(1, Math.abs(x.total) * 0.001)
+  return (
+    Math.abs(rest - x.total) <= tolerance &&
+    Math.abs(rest + x.tax - x.total) > tolerance
+  )
 }
 
 /**
@@ -351,14 +384,17 @@ export function totalsMismatch(
     base +
     (x.tax ?? 0) +
     (x.serviceCharge ?? 0) +
+    (x.shipping ?? 0) +
     (x.tip ?? 0) -
     Math.abs(x.discount ?? 0)
-  const tolerance = Math.max(1, Math.abs(x.total) * 0.01)
+  // Receipts are printed exactly; allow only per-line rounding.
+  const tolerance = Math.max(1, Math.abs(x.total) * 0.001)
   // Accept either the subtotal-based or the items-based computation.
   const computedFromItems =
     itemsSum +
     (x.tax ?? 0) +
     (x.serviceCharge ?? 0) +
+    (x.shipping ?? 0) +
     (x.tip ?? 0) -
     Math.abs(x.discount ?? 0)
   if (

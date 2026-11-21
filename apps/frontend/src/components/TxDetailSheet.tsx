@@ -145,6 +145,12 @@ export function TxDetailSheet() {
                 <dd>{t.counterparty.merchant}</dd>
               </>
             ) : null}
+            {t.platform ? (
+              <>
+                <dt className="text-muted">Via</dt>
+                <dd>{t.platform}</dd>
+              </>
+            ) : null}
             {t.description && t.counterparty ? (
               <>
                 <dt className="text-muted">Description</dt>

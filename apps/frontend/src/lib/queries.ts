@@ -88,6 +88,14 @@ export function useAssets() {
   })
 }
 
+export function usePlatforms() {
+  return useQuery({
+    queryKey: ["platforms"],
+    queryFn: async () => unwrap(await api.GET("/api/platforms")),
+    staleTime: 5 * 60_000,
+  })
+}
+
 export function useCategories() {
   return useQuery({
     queryKey: ["categories"],
@@ -456,6 +464,7 @@ export async function receiptAction(
       await api.POST("/api/receipts/{id}/done", { params: { path: { id } } }),
     )
   }
+  // Lists refresh from the server's "receipts changed" push.
 }
 
 export async function saveCorrections(

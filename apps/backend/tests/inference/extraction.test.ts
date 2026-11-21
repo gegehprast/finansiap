@@ -3,6 +3,7 @@ import { normalizeName } from "@/services/counterparties"
 import {
   ExtractionSchema,
   fixThousandsSeparators,
+  taxIncludedInItems,
   totalsMismatch,
 } from "@/services/inference/extraction"
 import { contextSize } from "@/services/inference/ollama"
@@ -139,6 +140,52 @@ describe("fixThousandsSeparators", () => {
     expect(x.items[0]?.total).toBe(20000)
     expect(x.items[0]?.unitPrice).toBe(10000)
     expect(x.items[0]?.quantity).toBe(2)
+  })
+
+  test("marketplace receipt adds up with shipping and vouchers", () => {
+    // Tokopedia: 399,000 + protection 13,450 + ongkir 11,500 + insurance 2,500
+    // - platform voucher 35,910 - shipping voucher 11,500 = 379,040.
+    const x = extraction({
+      currency: "IDR",
+      total: 379040,
+      subtotal: 399000,
+      shipping: 14000,
+      discount: 47410,
+      platform: "Tokopedia",
+      items: [
+        { name: "Ringke", quantity: 1, total: 399000 },
+        { name: "Proteksi Produk", quantity: 1, total: 13450 },
+      ],
+    })
+    expect(x.platform).toBe("Tokopedia")
+    expect(fixThousandsSeparators(x)).toBe(false)
+    expect(totalsMismatch(x)).toBeNull()
+    // Without them it is flagged, as before.
+    expect(
+      totalsMismatch({ ...x, shipping: null, discount: 85 }),
+    ).not.toBeNull()
+  })
+
+  test("tax already inside the prices (Indomaret DPP/PPN) is detected", () => {
+    const x = extraction({
+      currency: "IDR",
+      total: 15400,
+      tax: 1526,
+      items: [{ name: "SOY MLT-GRN 200 ML", quantity: 1, total: 15400 }],
+    })
+    expect(taxIncludedInItems(x)).toBe(true)
+    expect(totalsMismatch(x)).toBeNull()
+    // Restaurant-style tax on top is not "included".
+    const onTop = extraction({
+      currency: "IDR",
+      total: 135000,
+      tax: 12273,
+      items: [
+        { name: "Kwetiau", total: 90909 },
+        { name: "Jeruk", total: 31818 },
+      ],
+    })
+    expect(taxIncludedInItems(onTop)).toBe(false)
   })
 
   test("leaves correct IDR and cent currencies alone", () => {

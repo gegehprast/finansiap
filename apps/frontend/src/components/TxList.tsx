@@ -76,7 +76,11 @@ export function TxRow({ tx }: { tx: Transaction }) {
     tx.description ??
     tx.category?.name ??
     KIND_LABEL[tx.kind]
-  let subtitle = [tx.category?.name, leg?.walletName]
+  let subtitle = [
+    tx.platform ? `via ${tx.platform}` : null,
+    tx.category?.name,
+    leg?.walletName,
+  ]
     .filter(Boolean)
     .join(" · ")
   let amount = leg ? money(leg.amount, leg.assetCode, { signed: true }) : ""

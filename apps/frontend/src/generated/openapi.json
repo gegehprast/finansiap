@@ -3680,6 +3680,17 @@
                                 }
                               ]
                             },
+                            "platform": {
+                              "default": null,
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "categoryId": {
                               "anyOf": [
                                 {
@@ -3781,6 +3792,7 @@
                                       "item",
                                       "tax",
                                       "service",
+                                      "shipping",
                                       "tip",
                                       "discount"
                                     ]
@@ -3834,6 +3846,7 @@
                             "counterpartyRaw",
                             "counterpartyId",
                             "merchant",
+                            "platform",
                             "categoryId",
                             "description",
                             "note",
@@ -4400,6 +4413,64 @@
                 },
                 "schema": {
                   "$ref": "#/components/schemas/BadRequestErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - Authentication required or failed",
+            "content": {
+              "application/json": {
+                "example": {
+                  "message": "Authentication required",
+                  "code": "UNAUTHORIZED"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error - Unexpected server error",
+            "content": {
+              "application/json": {
+                "example": {
+                  "message": "Internal server error",
+                  "code": "INTERNAL_ERROR",
+                  "details": "Stack trace or error details for debugging"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/platforms": {
+      "get": {
+        "operationId": "listPlatforms",
+        "summary": "Marketplaces / apps you've bought through",
+        "tags": [
+          "Transactions"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               }
             }
@@ -5057,6 +5128,17 @@
                           }
                         ]
                       },
+                      "platform": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 60
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "categoryId": {
                         "anyOf": [
                           {
@@ -5174,6 +5256,7 @@
                                 "item",
                                 "tax",
                                 "service",
+                                "shipping",
                                 "tip",
                                 "discount"
                               ]
@@ -6994,6 +7077,17 @@
               }
             ]
           },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 60
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "categoryId": {
             "anyOf": [
               {
@@ -7123,6 +7217,7 @@
                     "item",
                     "tax",
                     "service",
+                    "shipping",
                     "tip",
                     "discount"
                   ]
@@ -7261,6 +7356,17 @@
                   }
                 ]
               },
+              "platform": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 60
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "categoryId": {
                 "anyOf": [
                   {
@@ -7378,6 +7484,7 @@
                         "item",
                         "tax",
                         "service",
+                        "shipping",
                         "tip",
                         "discount"
                       ]
@@ -7570,7 +7677,7 @@
           },
           "timestamp": {
             "type": "string",
-            "example": "2026-11-21T15:38:27.994Z"
+            "example": "2026-11-21T15:50:41.268Z"
           },
           "uptime": {
             "type": "number",
@@ -8083,6 +8190,16 @@
               }
             ]
           },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "category": {
             "anyOf": [
               {
@@ -8278,6 +8395,7 @@
                     "item",
                     "tax",
                     "service",
+                    "shipping",
                     "tip",
                     "discount"
                   ]
@@ -8333,6 +8451,7 @@
           "occurredAt",
           "description",
           "counterparty",
+          "platform",
           "category",
           "note",
           "tags",
@@ -9060,6 +9179,17 @@
                     }
                   ]
                 },
+                "platform": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "categoryId": {
                   "anyOf": [
                     {
@@ -9161,6 +9291,7 @@
                           "item",
                           "tax",
                           "service",
+                          "shipping",
                           "tip",
                           "discount"
                         ]
@@ -9214,6 +9345,7 @@
                 "counterpartyRaw",
                 "counterpartyId",
                 "merchant",
+                "platform",
                 "categoryId",
                 "description",
                 "note",

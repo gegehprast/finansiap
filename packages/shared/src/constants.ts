@@ -88,5 +88,12 @@ export const BASE_CURRENCY = "USD"
  * the total was reached: total = items + tax + service + tip - discount.
  * All amounts are stored positive; the kind gives the sign.
  */
-export const LINE_KINDS = ["item", "tax", "service", "tip", "discount"] as const
+export const LINE_KINDS = [
+  "item",
+  "tax",
+  "service",
+  "shipping",
+  "tip",
+  "discount",
+] as const
 export type LineKind = (typeof LINE_KINDS)[number]

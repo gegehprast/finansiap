@@ -282,6 +282,37 @@ describe("wallets and transactions", () => {
     await api(admin, "DELETE", `/api/transactions/${res.data.id}`)
   })
 
+  test("marketplace order: seller, platform, shipping and vouchers", async () => {
+    const res = await api(admin, "POST", "/api/transactions", {
+      kind: "expense",
+      accountId: gopay.accounts[0].id,
+      amount: "379040",
+      counterparty: "GAD Official",
+      platform: "Tokopedia",
+      lineItems: [
+        { name: "Ringke protector", quantity: "1", amount: "399000" },
+        { name: "Proteksi Produk", quantity: "1", amount: "13450" },
+        { kind: "shipping", name: "Shipping & fees", amount: "14000" },
+        { kind: "discount", name: "Discount", amount: "47410" },
+      ],
+    })
+    expect(res.status).toBe(201)
+    expect(res.data.counterparty.name).toBe("GAD Official")
+    expect(res.data.platform).toBe("Tokopedia")
+    expect(res.data.lineItems.map((l: J) => l.kind)).toEqual([
+      "item",
+      "item",
+      "shipping",
+      "discount",
+    ])
+    const found = await api(admin, "GET", "/api/transactions?q=tokopedia")
+    expect(found.data.items.map((t: J) => t.id)).toContain(res.data.id)
+    expect((await api(admin, "GET", "/api/platforms")).data).toEqual([
+      "Tokopedia",
+    ])
+    await api(admin, "DELETE", `/api/transactions/${res.data.id}`)
+  })
+
   test("validation: same account, cross-asset without toAmount, zero amount", async () => {
     const same = await api(admin, "POST", "/api/transactions", {
       kind: "transfer",

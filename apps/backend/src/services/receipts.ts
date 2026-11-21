@@ -529,10 +529,14 @@ export async function markReceiptDone(
 ): Promise<Result<void, AppError>> {
   const r = await ownReceipt(userId, id)
   if (r.isErr()) return err(r.error)
-  return dbTry(async (db) => {
+  const result = await dbTry(async (db) => {
     await db
       .update(receipts)
       .set({ status: "done", updatedAt: new Date() })
       .where(eq(receipts.id, id))
   }, "Failed to update scan")
+  // Without this the home screen kept showing it as a pending scan.
+  if (result.isOk())
+    publishToUser(userId, { type: "changed", scopes: ["receipts"] })
+  return result
 }

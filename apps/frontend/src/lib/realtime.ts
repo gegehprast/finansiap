@@ -35,6 +35,7 @@ const SCOPE_KEYS: Record<string, string[][]> = {
     ["budgets"],
     ["categories"], // usage order
     ["counterparties"], // use counts
+    ["platforms"],
   ],
   wallets: [["wallets"], ["wallet"], ["summary"]],
   categories: [["categories"]],

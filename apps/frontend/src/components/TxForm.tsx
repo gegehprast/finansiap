@@ -32,6 +32,7 @@ import {
   saveCorrections,
   useCategories,
   useDeleteTransaction,
+  usePlatforms,
   useSaveTransaction,
   useWallets,
 } from "@/lib/queries"
@@ -54,6 +55,8 @@ export interface TxFormInitial {
   /** The merchant this name is filed under, and its name. */
   counterpartyId?: string | null
   merchant?: string | null
+  /** Marketplace / app it was bought through. */
+  platform?: string | null
   categoryId?: string | null
   occurredAt?: string | null
   description?: string | null
@@ -77,6 +80,7 @@ export function initialFromDraft(d: Partial<DraftTx>): TxFormInitial {
     counterpartyRaw: d.counterpartyRaw ?? null,
     counterpartyId: d.counterpartyId ?? null,
     merchant: d.merchant ?? null,
+    platform: d.platform ?? null,
     categoryId: d.categoryId ?? null,
     occurredAt: d.occurredAt ?? null,
     description: d.description ?? null,
@@ -113,6 +117,7 @@ export function initialFromTransaction(
     counterparty: t.counterparty?.name ?? null,
     counterpartyId: t.counterparty?.id ?? null,
     merchant: t.counterparty?.merchant ?? null,
+    platform: t.platform ?? null,
     categoryId: t.category?.id ?? null,
     occurredAt: duplicate ? new Date().toISOString() : t.occurredAt,
     description: t.description,
@@ -196,6 +201,8 @@ export function TxForm({
   const [toAmount, setToAmount] = useState(initial.toAmount ?? "")
   const [fee, setFee] = useState(initial.fee ?? "")
   const [counterparty, setCounterparty] = useState(initial.counterparty ?? "")
+  const [platform, setPlatform] = useState(initial.platform ?? "")
+  const platforms = usePlatforms()
   const [categoryId, setCategoryId] = useState(initial.categoryId ?? "")
   const [when, setWhen] = useState(
     toLocalInput(initial.occurredAt ?? new Date().toISOString()),
@@ -322,6 +329,10 @@ export function TxForm({
       // Still the name it came with: keep it filed under the same merchant.
       // Typed a different name: let the server find (or make) the merchant.
       counterpartyId: sameName ? (initial.counterpartyId ?? null) : null,
+      platform:
+        kind === "expense" || kind === "income"
+          ? platform.trim() || null
+          : null,
       categoryId:
         kind === "expense" || kind === "income" ? categoryId || null : null,
       description: description.trim() || null,
@@ -549,6 +560,25 @@ export function TxForm({
               autoComplete="off"
             />
           </Field>
+          {scan || more || platform ? (
+            <Field
+              label="Via"
+              hint="Marketplace or app, when you bought from a seller on it"
+            >
+              <Input
+                value={platform}
+                onChange={(e) => setPlatform(e.target.value)}
+                placeholder="Tokopedia, Shopee, GoFood…"
+                list="tx-platforms"
+                autoComplete="off"
+              />
+              <datalist id="tx-platforms">
+                {(platforms.data ?? []).map((p) => (
+                  <option key={p} value={p} />
+                ))}
+              </datalist>
+            </Field>
+          ) : null}
           <div>
             <span className="mb-1 flex items-center gap-1.5 text-[13px] font-medium text-muted">
               Category
@@ -610,7 +640,7 @@ export function TxForm({
           <ChevronDown
             className={cx("size-4 transition", more && "rotate-180")}
           />
-          {more ? "Less" : "Items, tax, fee, note, tags"}
+          {more ? "Less" : "Via, items, tax, fee, note, tags"}
         </button>
       )}
 
@@ -631,7 +661,22 @@ export function TxForm({
                   {BREAKDOWN.map(([k, label]) => (
                     <Field
                       key={k}
-                      label={k === "discount" ? "Discount (−)" : label}
+                      label={
+                        k === "discount"
+                          ? "Discount (−)"
+                          : k === "shipping"
+                            ? "Shipping & fees"
+                            : label
+                      }
+                      hint={
+                        k === "discount"
+                          ? "Vouchers, promos, cashback"
+                          : k === "shipping"
+                            ? "Delivery, insurance, app fees"
+                            : undefined
+                      }
+                      // The odd one out spans the row.
+                      className={k === "discount" ? "col-span-2" : undefined}
                     >
                       <Input
                         inputMode="decimal"
@@ -894,12 +939,19 @@ type Breakdown = Record<BreakdownKind, string>
 const BREAKDOWN: Array<[BreakdownKind, string]> = [
   ["tax", "Tax"],
   ["service", "Service charge"],
+  ["shipping", "Shipping & fees"],
   ["tip", "Tip"],
   ["discount", "Discount"],
 ]
 
 function breakdownFrom(lines: Line[]): Breakdown {
-  const out: Breakdown = { tax: "", service: "", tip: "", discount: "" }
+  const out: Breakdown = {
+    tax: "",
+    service: "",
+    shipping: "",
+    tip: "",
+    discount: "",
+  }
   for (const l of lines) {
     if (l.kind && l.kind !== "item") {
       out[l.kind] = String(Number(out[l.kind] || 0) + Number(l.amount || 0))

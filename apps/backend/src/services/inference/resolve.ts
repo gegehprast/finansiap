@@ -26,7 +26,11 @@ import {
   trustedCategory,
 } from "@/services/counterparties"
 import { balancesByAccount } from "@/services/wallets"
-import { type Extraction, totalsMismatch } from "./extraction"
+import {
+  type Extraction,
+  taxIncludedInItems,
+  totalsMismatch,
+} from "./extraction"
 import type { PromptContext } from "./prompt"
 
 // ---------------------------------------------------------------------------
@@ -42,6 +46,8 @@ export const DraftTxSchema = z.object({
   /** The remembered merchant it matched (memory comes from here). */
   counterpartyId: z.string().nullable().default(null),
   merchant: z.string().nullable().default(null),
+  /** Marketplace / app it was bought through ("Tokopedia"). */
+  platform: z.string().nullable().default(null),
   categoryId: z.string().nullable(),
   description: z.string().nullable(),
   note: z.string().nullable(),
@@ -477,6 +483,7 @@ export async function resolveDraft(
         counterparty: cp?.name ?? (row.description || null),
         counterpartyId: cp?.id ?? null,
         merchant: cp?.name ?? null,
+        platform: null,
         counterpartyRaw: row.description || null,
         categoryId: cp?.defaultCategoryId ?? null,
         description: null,
@@ -618,10 +625,13 @@ async function resolveReceipt(
       quantity: i.quantity === null ? null : String(i.quantity),
       amount: fmt(i.total, decimals) ?? "0",
     }))
-  // Tax / service / tip / discount become typed breakdown lines.
+  // Tax / service / shipping / tip / discount become typed breakdown lines.
+  // Tax already inside the prices is not added again; it goes in the note.
+  const taxIncluded = taxIncludedInItems(x)
   const breakdown: Array<[LineKind, string, number | null]> = [
-    ["tax", "Tax", x.tax],
+    ["tax", "Tax", taxIncluded ? null : x.tax],
     ["service", "Service charge", x.serviceCharge],
+    ["shipping", "Shipping & fees", x.shipping],
     ["tip", "Tip", x.tip],
     ["discount", "Discount", x.discount],
   ]
@@ -640,9 +650,13 @@ async function resolveReceipt(
     counterpartyId: cp?.id ?? null,
     merchant: cp?.name ?? null,
     counterpartyRaw: x.merchantRaw ?? merchant,
+    platform: x.platform,
     categoryId,
     description: null,
-    note: null,
+    note:
+      taxIncluded && x.tax
+        ? `Prices include tax ${fmt(x.tax, decimals)}`
+        : null,
     accountId: account?.id ?? null,
     amount: fmt(x.total, decimals),
     toAccountId: null,
@@ -700,6 +714,7 @@ async function resolveTransfer(
       counterpartyRaw: null,
       counterpartyId: null,
       merchant: null,
+      platform: null,
       categoryId: null,
       accountId: from?.id ?? null,
       amount: fmt(x.total, decimals),
@@ -725,6 +740,7 @@ async function resolveTransfer(
       counterparty: cp?.name ?? name,
       counterpartyId: cp?.id ?? null,
       merchant: cp?.name ?? null,
+      platform: null,
       counterpartyRaw: name,
       categoryId,
       accountId: account?.id ?? null,
@@ -751,6 +767,7 @@ async function resolveTransfer(
     counterparty: cp?.name ?? name,
     counterpartyId: cp?.id ?? null,
     merchant: cp?.name ?? null,
+    platform: null,
     counterpartyRaw: name,
     categoryId,
     accountId: account?.id ?? null,
