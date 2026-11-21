@@ -9,9 +9,11 @@
 (tls-dns) {
 	tls {
 		dns {$DNS_PROVIDER} {$DNS_API_TOKEN}
-		# The domain points at a private (tailnet) IP; check the challenge
-		# record through public resolvers.
-		resolvers 1.1.1.1 8.8.8.8
+		# Give the record a moment, then let Let's Encrypt check it: it asks
+		# the provider's name servers directly. Caddy's own propagation check
+		# can time out on providers with slow-updating secondaries.
+		propagation_delay 20s
+		propagation_timeout -1
 	}
 }
 
