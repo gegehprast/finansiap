@@ -30,10 +30,10 @@ const configSchema = z.object({
     ),
 
   // Database
-  DATABASE_URL: z.string().default("postgresql://localhost:5432/finansiap"),
+  DATABASE_URL: z.string().default("postgresql://127.0.0.1:5433/finansiap"),
 
   // Redis
-  REDIS_URL: z.string().default("redis://127.0.0.1:6379"),
+  REDIS_URL: z.string().default("redis://127.0.0.1:6380"),
 
   // Registration: the first user can always register (and becomes admin).
   // Everyone else needs an invite unless this is true.
