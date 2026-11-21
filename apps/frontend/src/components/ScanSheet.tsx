@@ -295,10 +295,7 @@ function ReadyView({
   return (
     <TxForm
       key={receipt.id}
-      initial={{
-        ...initialFromDraft(tx ?? {}),
-        status: tx?.suggestReview ? "needs_review" : "confirmed",
-      }}
+      initial={initialFromDraft(tx ?? {})}
       flags={tx?.flags}
       warnings={[...draft.warnings, ...(tx?.warnings ?? [])]}
       receiptId={receipt.id}
@@ -419,7 +416,7 @@ function StatementReview({
                     ),
                   )
                 }
-                className="size-4 accent-[var(--color-accent)]"
+                className="size-4 accent-accent"
               />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">
@@ -612,7 +609,7 @@ function BalanceReview({
                     ),
                   )
                 }
-                className="size-4 accent-[var(--color-accent)]"
+                className="size-4 accent-accent"
               />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold">{row.assetCode}</p>

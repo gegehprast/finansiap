@@ -327,7 +327,9 @@ export function TxForm({
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
-    void submit(flagForReview ? "needs_review" : "confirmed")
+    // In scan mode the review checkbox is hidden: Save means "this is right",
+    // and "Save & flag" is the explicit way to flag.
+    void submit(!scan && flagForReview ? "needs_review" : "confirmed")
   }
 
   if (wallets.isSuccess && options.length === 0) {
@@ -554,7 +556,7 @@ export function TxForm({
             type="checkbox"
             checked={flagForReview}
             onChange={(e) => setFlagForReview(e.target.checked)}
-            className="size-4 accent-[var(--color-warn)]"
+            className="size-4 accent-warn"
           />
           Needs review
         </label>

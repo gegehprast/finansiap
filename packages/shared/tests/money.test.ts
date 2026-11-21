@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test"
-import { parseAmount, toDecimalString, toNumber } from "../src/money"
+import {
+  formatMoney,
+  parseAmount,
+  toDecimalString,
+  toNumber,
+} from "../src/money"
 
 describe("parseAmount", () => {
   test("parses whole and fractional values", () => {
@@ -51,5 +56,14 @@ describe("toDecimalString", () => {
 
   test("toNumber", () => {
     expect(toNumber(1234n, 2)).toBe(12.34)
+  })
+})
+
+describe("formatMoney", () => {
+  test("drops .00 for whole amounts, keeps real cents", () => {
+    expect(formatMoney(1500000, "IDR")).not.toContain(".00")
+    expect(formatMoney(74, "USD")).not.toContain(".00")
+    expect(formatMoney(74.25, "USD")).toContain("74.25")
+    expect(formatMoney(74.5, "USD")).toContain("74.50")
   })
 })

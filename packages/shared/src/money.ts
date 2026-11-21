@@ -95,6 +95,8 @@ export function formatMoney(
         style: "currency",
         currency: code,
         notation: options.compact ? "compact" : "standard",
+        // Whole amounts without ".00" (IDR 1,500,000; $74), cents when present.
+        ...(Number.isInteger(value) ? { minimumFractionDigits: 0 } : {}),
         maximumFractionDigits: options.compact ? 1 : maxDecimals,
       }).format(value)
       return sign + formatted
