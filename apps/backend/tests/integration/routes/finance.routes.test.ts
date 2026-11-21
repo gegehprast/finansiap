@@ -684,6 +684,54 @@ describe("reports, budgets, recurring", () => {
   })
 })
 
+describe("net worth over time", () => {
+  test("today's point matches the summary; backdated spending shows from its day", async () => {
+    const now = new Date()
+    const q = `from=${encodeURIComponent(new Date(now.getTime() - 86_400_000).toISOString())}&to=${encodeURIComponent(now.toISOString())}&currency=IDR`
+    const s = (await api(admin, "GET", `/api/summary?${q}`)).data
+    const nw = (
+      await api(
+        admin,
+        "GET",
+        "/api/reports/net-worth?range=3m&currency=IDR&tz=UTC",
+      )
+    ).data
+    expect(nw.currency).toBe("IDR")
+    expect(nw.stepDays).toBe(1)
+    const last = nw.points.at(-1)
+    expect(last.day).toBe(now.toISOString().slice(0, 10))
+    expect(Math.abs(last.total - s.netWorth)).toBeLessThan(1)
+
+    // Spend 50,000 forty days ago: points before that day are 50,000 higher
+    // than they would be, i.e. the drop appears on that day.
+    const past = new Date(now.getTime() - 40 * 86_400_000)
+    const res = await api(admin, "POST", "/api/transactions", {
+      kind: "expense",
+      accountId: bca.accounts[0].id,
+      amount: "50000",
+      occurredAt: past.toISOString(),
+    })
+    expect(res.status).toBe(201)
+    const after = (
+      await api(
+        admin,
+        "GET",
+        "/api/reports/net-worth?range=3m&currency=IDR&tz=UTC",
+      )
+    ).data
+    const at = (day: string) =>
+      after.points.find((p: J) => p.day === day)?.total as number
+    const pastDay = past.toISOString().slice(0, 10)
+    const dayBefore = new Date(past.getTime() - 86_400_000)
+      .toISOString()
+      .slice(0, 10)
+    expect(after.points[0].day <= dayBefore).toBe(true)
+    expect(Math.round(at(dayBefore) - at(pastDay))).toBe(50000)
+    expect(Math.round(last.total - after.points.at(-1).total)).toBe(50000)
+    await api(admin, "DELETE", `/api/transactions/${res.data.id}`)
+  })
+})
+
 describe("scans", () => {
   test("text upload is queued and duplicate is refused", async () => {
     const form = () => {

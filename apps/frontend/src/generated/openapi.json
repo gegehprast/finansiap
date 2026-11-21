@@ -4436,6 +4436,114 @@
         }
       }
     },
+    "/api/reports/net-worth": {
+      "get": {
+        "operationId": "netWorthReport",
+        "summary": "Net worth over time at each day's prices",
+        "tags": [
+          "Reports"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1m",
+                "3m",
+                "1y",
+                "all"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "tz",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "in": "query",
+            "name": "currency",
+            "schema": {
+              "type": "string",
+              "maxLength": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetWorth"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - Invalid input or validation failed",
+            "content": {
+              "application/json": {
+                "example": {
+                  "message": "Validation failed",
+                  "code": "BAD_REQUEST",
+                  "details": [
+                    {
+                      "path": [
+                        "email"
+                      ],
+                      "message": "Invalid email format"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - Authentication required or failed",
+            "content": {
+              "application/json": {
+                "example": {
+                  "message": "Authentication required",
+                  "code": "UNAUTHORIZED"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error - Unexpected server error",
+            "content": {
+              "application/json": {
+                "example": {
+                  "message": "Internal server error",
+                  "code": "INTERNAL_ERROR",
+                  "details": "Stack trace or error details for debugging"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/budgets": {
       "get": {
         "operationId": "listBudgets",
@@ -7462,7 +7570,7 @@
           },
           "timestamp": {
             "type": "string",
-            "example": "2026-11-21T15:18:00.929Z"
+            "example": "2026-11-21T15:38:27.994Z"
           },
           "uptime": {
             "type": "number",
@@ -8565,6 +8673,70 @@
         "required": [
           "currency",
           "months"
+        ],
+        "additionalProperties": false
+      },
+      "NetWorth": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "stepDays": {
+            "type": "number"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string"
+                },
+                "total": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "day",
+                "total"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "byType": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "end": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "type",
+                "start",
+                "end"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "hasUnpriced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "currency",
+          "stepDays",
+          "points",
+          "byType",
+          "hasUnpriced"
         ],
         "additionalProperties": false
       },

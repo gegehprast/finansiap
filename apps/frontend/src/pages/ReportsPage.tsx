@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { useState } from "react"
 import { Link } from "wouter"
+import { NetWorthCard } from "@/components/NetWorthChart"
 import { Card, cx, Empty, IconButton, Segmented } from "@/components/ui"
 import type { CategoryReport, Trend } from "@/lib/api"
 import { money, monthLabel, shortMonth } from "@/lib/format"
@@ -26,8 +27,10 @@ export function ReportsPage() {
 
   return (
     <div className="space-y-4">
+      <h1 className="pt-2 text-2xl font-semibold">Reports</h1>
+      <NetWorthCard />
       <div className="flex items-center gap-1 pt-2">
-        <h1 className="flex-1 text-2xl font-semibold">Reports</h1>
+        <h2 className="flex-1 text-lg font-semibold">By month</h2>
         <IconButton label="Previous month" onClick={() => shift(-1)}>
           <ChevronLeft className="size-5" />
         </IconButton>

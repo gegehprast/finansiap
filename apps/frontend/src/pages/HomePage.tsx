@@ -7,6 +7,7 @@ import {
 } from "lucide-react"
 import { Link } from "wouter"
 import { useUi } from "@/components/app-state"
+import { NetWorthSparkline } from "@/components/NetWorthChart"
 import { TxList } from "@/components/TxList"
 import { Card, cx, Empty } from "@/components/ui"
 import type { Receipt } from "@/lib/api"
@@ -34,10 +35,20 @@ export function HomePage() {
   return (
     <div className="space-y-5">
       <header className="pt-2">
-        <p className="text-sm text-muted">Net worth</p>
-        <p className="num text-[34px] leading-tight font-semibold tracking-tight">
-          {s ? money(s.netWorth, code) : <span className="text-faint">—</span>}
-        </p>
+        <Link
+          href="/reports"
+          className="block rounded-xl transition hover:opacity-90"
+        >
+          <span className="block text-sm text-muted">Net worth</span>
+          <span className="num block text-[34px] leading-tight font-semibold tracking-tight">
+            {s ? (
+              money(s.netWorth, code)
+            ) : (
+              <span className="text-faint">—</span>
+            )}
+          </span>
+          <NetWorthSparkline className="mt-1" />
+        </Link>
         {s?.hasUnpricedAssets ? (
           <p className="mt-1 flex items-center gap-1 text-[13px] text-warn">
             <AlertTriangle className="size-3.5" /> Some assets have no price yet

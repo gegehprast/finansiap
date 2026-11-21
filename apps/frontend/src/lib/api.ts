@@ -1,5 +1,5 @@
 import createClient from "openapi-fetch"
-import type { components, paths } from "@/generated/openapi"
+import type { components, operations, paths } from "@/generated/openapi"
 
 /**
  * Typed API client. Same origin in production (backend serves the app) and
@@ -157,6 +157,10 @@ export type TransactionInput = S["TransactionInput"]
 export type Summary = S["Summary"]
 export type CategoryReport = S["CategoryReport"]
 export type Trend = S["Trend"]
+export type NetWorth = S["NetWorth"]
+export type NetWorthRange = NonNullable<
+  NonNullable<operations["netWorthReport"]["parameters"]["query"]>["range"]
+>
 export type Budget = S["Budget"]
 export type Recurring = S["Recurring"]
 export type Receipt = S["Receipt"]

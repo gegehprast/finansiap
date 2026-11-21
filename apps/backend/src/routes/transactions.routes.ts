@@ -24,6 +24,9 @@ import {
   categoryReport,
   deleteBudget,
   listBudgets,
+  NetWorthQuerySchema,
+  NetWorthSchema,
+  netWorthHistory,
   PeriodQuerySchema,
   ReportQuerySchema,
   SummarySchema,
@@ -312,6 +315,22 @@ createRoute("GET", "/api/reports/trend")
   .response(TrendSchema)
   .handler(async ({ ctx, query, res }) => {
     const result = await trend(requireUserId(ctx), query)
+    if (result.isErr()) return fail(res, result.error)
+    return res.ok(result.value)
+  })
+
+createRoute("GET", "/api/reports/net-worth")
+  .openapi({
+    operationId: "netWorthReport",
+    summary: "Net worth over time at each day's prices",
+    tags: ["Reports"],
+  })
+  .security()
+  .middlewares(authMiddleware())
+  .query(NetWorthQuerySchema)
+  .response(NetWorthSchema)
+  .handler(async ({ ctx, query, res }) => {
+    const result = await netWorthHistory(requireUserId(ctx), query)
     if (result.isErr()) return fail(res, result.error)
     return res.ok(result.value)
   })

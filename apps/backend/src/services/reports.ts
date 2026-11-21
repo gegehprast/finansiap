@@ -5,6 +5,7 @@ import { z } from "zod"
 import { type AppError, NotFoundError, ValidationError } from "@/core/errors"
 import {
   accounts,
+  assetPrices,
   assets,
   budgets,
   categories,
@@ -12,6 +13,7 @@ import {
   postings,
   receipts,
   transactions,
+  wallets,
 } from "@/db/schemas"
 import { type DbOrTx, dbTry } from "@/db/try"
 import { accessibleWalletIds } from "@/services/access"
@@ -493,6 +495,252 @@ export async function trend(
     }
     return { currency: code, months: out }
   }, "Failed to build trend")
+}
+
+// ---------------------------------------------------------------------------
+// Net worth over time (market value)
+// ---------------------------------------------------------------------------
+
+export const NET_WORTH_RANGES = ["1m", "3m", "1y", "all"] as const
+
+export const NetWorthQuerySchema = z.object({
+  range: z.enum(NET_WORTH_RANGES).optional(),
+  tz: z.string().max(64).optional(),
+  currency: z.string().trim().max(20).optional(),
+})
+
+export const NetWorthSchema = z
+  .object({
+    currency: z.string(),
+    /** Days between points: 1, or 7 for long histories. */
+    stepDays: z.number(),
+    points: z.array(z.object({ day: z.string(), total: z.number() })),
+    /** Value per wallet type at the first and last point. */
+    byType: z.array(
+      z.object({ type: z.string(), start: z.number(), end: z.number() }),
+    ),
+    /** Some balances had no price and are left out. */
+    hasUnpriced: z.boolean(),
+  })
+  .meta({ id: "NetWorth" })
+
+const RANGE_DAYS: Record<(typeof NET_WORTH_RANGES)[number], number | null> = {
+  "1m": 30,
+  "3m": 91,
+  "1y": 365,
+  all: null,
+}
+
+const addDays = (day: string, n: number): string => {
+  const d = new Date(`${day}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+
+function dayIn(tz: string, at = new Date()): string {
+  // en-CA formats as YYYY-MM-DD.
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(at)
+}
+
+/**
+ * Daily (or weekly) net worth: each day's balances valued at that day's
+ * prices, in the display currency. Same rule as everywhere else: amounts in
+ * the display currency count exactly; others go through USD. A day before the
+ * first stored price uses the earliest known price; a manual price wins.
+ */
+export async function netWorthHistory(
+  userId: string,
+  query: z.infer<typeof NetWorthQuerySchema>,
+): Promise<Result<z.infer<typeof NetWorthSchema>, AppError>> {
+  const user = await getUser(userId)
+  if (user.isErr()) return err(user.error)
+  const code = (query.currency ?? user.value.displayCurrency).toUpperCase()
+  const tz = isValidTimeZone(query.tz) ? (query.tz as string) : "UTC"
+  const range = query.range ?? "3m"
+
+  return dbTry(async (db) => {
+    const empty = {
+      currency: code,
+      stepDays: 1,
+      points: [],
+      byType: [],
+      hasUnpriced: false,
+    }
+    const walletIds = await accessibleWalletIds(db, userId)
+    if (walletIds.length === 0) return empty
+
+    const accts = await db
+      .select({
+        id: accounts.id,
+        type: wallets.type,
+        assetId: assets.id,
+        assetCode: assets.code,
+        decimals: assets.decimals,
+        manual: assets.manualUsdPrice,
+      })
+      .from(accounts)
+      .innerJoin(wallets, eq(wallets.id, accounts.walletId))
+      .innerJoin(assets, eq(assets.id, accounts.assetId))
+      .where(inArray(accounts.walletId, walletIds))
+    if (accts.length === 0) return empty
+
+    const deltas = await db
+      .select({
+        accountId: postings.accountId,
+        day: sql<string>`to_char((${transactions.occurredAt} AT TIME ZONE ${tz})::date, 'YYYY-MM-DD')`,
+        amount: sql<string>`sum(${postings.amount})::text`,
+      })
+      .from(postings)
+      .innerJoin(transactions, eq(transactions.id, postings.transactionId))
+      .where(
+        and(
+          isNull(transactions.deletedAt),
+          inArray(
+            postings.accountId,
+            accts.map((a) => a.id),
+          ),
+        ),
+      )
+      .groupBy(postings.accountId, sql`2`)
+    if (deltas.length === 0) return empty
+
+    // Display currency's own USD price (to convert USD -> display).
+    const [display] = await db
+      .select({ id: assets.id, manual: assets.manualUsdPrice })
+      .from(assets)
+      .where(eq(assets.code, code))
+    if (!display && code !== BASE_CURRENCY)
+      throw new ValidationError(`Unknown currency ${code}`)
+
+    const assetIds = [
+      ...new Set([
+        ...accts.map((a) => a.assetId),
+        ...(display ? [display.id] : []),
+      ]),
+    ]
+    const priceRows = await db
+      .select({
+        assetId: assetPrices.assetId,
+        day: assetPrices.day,
+        usd: assetPrices.usdPrice,
+      })
+      .from(assetPrices)
+      .where(inArray(assetPrices.assetId, assetIds))
+      .orderBy(assetPrices.day)
+    const series = new Map<string, Array<[string, number]>>()
+    for (const r of priceRows) {
+      const list = series.get(r.assetId) ?? []
+      list.push([String(r.day), Number(r.usd)])
+      series.set(r.assetId, list)
+    }
+    const manual = new Map<string, number>()
+    for (const a of accts)
+      if (a.manual !== null) manual.set(a.assetId, Number(a.manual))
+    if (display?.manual) manual.set(display.id, Number(display.manual))
+    const codeOf = new Map(accts.map((a) => [a.assetId, a.assetCode]))
+    const usdPrice = (assetId: string, day: string): number | null => {
+      if (codeOf.get(assetId) === BASE_CURRENCY) return 1
+      const m = manual.get(assetId)
+      if (m !== undefined) return m
+      const list = series.get(assetId)
+      if (!list || list.length === 0) return null
+      let found = list[0]?.[1] ?? null
+      for (const [d, p] of list) {
+        if (d > day) break
+        found = p
+      }
+      return found
+    }
+    const displayUsd = (day: string): number | null =>
+      code === BASE_CURRENCY || !display ? 1 : usdPrice(display.id, day)
+
+    // Walk every day from the first activity, accumulating balances.
+    const byDay = new Map<
+      string,
+      Array<{ accountId: string; amount: bigint }>
+    >()
+    let first = "9999-12-31"
+    for (const d of deltas) {
+      if (d.day < first) first = d.day
+      const list = byDay.get(d.day) ?? []
+      list.push({ accountId: d.accountId, amount: BigInt(d.amount) })
+      byDay.set(d.day, list)
+    }
+    const today = dayIn(tz)
+    const days = RANGE_DAYS[range]
+    const rangeStart = days === null ? first : addDays(today, -(days - 1))
+    const start = rangeStart > first ? rangeStart : first
+    const span =
+      (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) /
+      86_400_000
+    const stepDays = span > 400 ? 7 : 1
+
+    const balance = new Map<string, bigint>()
+    const acctById = new Map(accts.map((a) => [a.id, a]))
+    let hasUnpriced = false
+    const points: Array<{ day: string; total: number }> = []
+    const typeAt = new Map<string, { start: number; end: number }>()
+
+    const value = (day: string, isFirst: boolean) => {
+      const rate = displayUsd(day)
+      let total = 0
+      const byType = new Map<string, number>()
+      for (const [id, atomic] of balance) {
+        if (atomic === 0n) continue
+        const a = acctById.get(id)
+        if (!a) continue
+        const amount = Number(atomic) / 10 ** a.decimals
+        let v: number | null = null
+        if (a.assetCode === code) v = amount
+        else {
+          const p = usdPrice(a.assetId, day)
+          if (p !== null && rate !== null && rate > 0) v = (amount * p) / rate
+        }
+        if (v === null) {
+          hasUnpriced = true
+          continue
+        }
+        total += v
+        byType.set(a.type, (byType.get(a.type) ?? 0) + v)
+      }
+      for (const [type, v] of byType) {
+        const t = typeAt.get(type) ?? { start: 0, end: 0 }
+        if (isFirst) t.start = v
+        t.end = v
+        typeAt.set(type, t)
+      }
+      // A type that dropped to zero keeps its last "end" otherwise.
+      for (const [type, t] of typeAt) if (!byType.has(type)) t.end = 0
+      return total
+    }
+
+    let sinceSample = 0
+    for (let day = first; day <= today; day = addDays(day, 1)) {
+      for (const d of byDay.get(day) ?? [])
+        balance.set(d.accountId, (balance.get(d.accountId) ?? 0n) + d.amount)
+      if (day < start) continue
+      const isLast = day === today
+      if (sinceSample % stepDays === 0 || isLast) {
+        points.push({ day, total: value(day, points.length === 0) })
+      }
+      sinceSample++
+    }
+
+    return {
+      currency: code,
+      stepDays,
+      points,
+      byType: [...typeAt.entries()]
+        .map(([type, t]) => ({ type, ...t }))
+        .sort((a, b) => Math.abs(b.end) - Math.abs(a.end)),
+      hasUnpriced,
+    }
+  }, "Failed to build net worth history")
 }
 
 function isValidTimeZone(tz: string | undefined): boolean {

@@ -10,6 +10,7 @@ import {
   authJson,
   type Category,
   getToken,
+  type NetWorthRange,
   type Receipt,
   type TransactionInput,
   type TxKind,
@@ -350,6 +351,19 @@ export function useTrend(months = 6) {
           params: { query: { months, tz: timeZone } },
         }),
       ),
+  })
+}
+
+export function useNetWorth(range: NetWorthRange) {
+  return useQuery({
+    queryKey: ["reports", "net-worth", range],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/reports/net-worth", {
+          params: { query: { range, tz: timeZone } },
+        }),
+      ),
+    placeholderData: keepPreviousData,
   })
 }
 
