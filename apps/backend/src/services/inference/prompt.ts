@@ -28,7 +28,7 @@ const CATEGORY_HINTS: Record<string, string> = {
   "food & drink": "restaurants, cafes, food delivery, snacks",
   groceries: "supermarkets, minimarkets (Indomaret, Alfamart), fresh food",
   transport:
-    "fuel / petrol stations (SPBU, Pertamina, Shell, Pertalite, Pertamax, Solar), parking, tolls, ride-hailing, public transport, vehicle service",
+    "fuel / petrol stations (SPBU, Pertamina, Shell, BP, Pertalite, Pertamax, Solar), parking, tolls, ride-hailing, public transport, vehicle service",
   shopping: "clothes, electronics, household goods, online marketplaces",
   "bills & utilities": "electricity (PLN), water, internet, phone credit",
   health: "pharmacies, doctors, hospitals",
