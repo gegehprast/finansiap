@@ -1,0 +1,30 @@
+# TLS_MODE picks how the certificate is obtained:
+#   dns       Let's Encrypt via the DNS-01 challenge, automatic renewals.
+#             Needs DNS_PROVIDER (the plugin's name, e.g. "cloudflare",
+#             "cloudflare") and DNS_API_TOKEN. Nothing has to be reachable
+#             from the internet.
+#   internal  Caddy's own private CA. Install its root certificate on each
+#             device once (docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt .).
+#   files     Bring your own: /certs/cert.pem and /certs/key.pem (mount ./certs).
+(tls-dns) {
+	tls {
+		dns {$DNS_PROVIDER} {$DNS_API_TOKEN}
+		# The domain points at a private (tailnet) IP; check the challenge
+		# record through public resolvers.
+		resolvers 1.1.1.1 8.8.8.8
+	}
+}
+
+(tls-internal) {
+	tls internal
+}
+
+(tls-files) {
+	tls /certs/cert.pem /certs/key.pem
+}
+
+{$APP_DOMAIN} {
+	import tls-{$TLS_MODE:dns}
+	encode zstd gzip
+	reverse_proxy app:3001
+}

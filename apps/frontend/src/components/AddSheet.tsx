@@ -1,6 +1,7 @@
 import {
   ArrowLeftRight,
   Camera,
+  ClipboardPaste,
   FileUp,
   Minus,
   Plus,
@@ -8,7 +9,7 @@ import {
 } from "lucide-react"
 import { type FormEvent, type RefObject, useRef, useState } from "react"
 import { useUi } from "@/components/app-state"
-import { Sheet, Spinner, useToast } from "@/components/ui"
+import { cx, Sheet, Spinner, useToast } from "@/components/ui"
 import { api, errorMessage, unwrap } from "@/lib/api"
 import { timeZone } from "@/lib/format"
 import {
@@ -106,6 +107,41 @@ export function AddSheet() {
     setText("")
   }
 
+  // One-tap paste needs the async clipboard, which browsers only expose over
+  // HTTPS. Over plain HTTP the field's own long-press Paste is the way in.
+  const canReadClipboard =
+    window.isSecureContext && typeof navigator.clipboard?.read === "function"
+  const pasteFromClipboard = async () => {
+    try {
+      const items = await navigator.clipboard.read()
+      const files: File[] = []
+      let clipText = ""
+      for (const item of items) {
+        const imageType = item.types.find((t) => t.startsWith("image/"))
+        if (imageType) {
+          const blob = await item.getType(imageType)
+          files.push(new File([blob], "pasted.png", { type: imageType }))
+        } else if (item.types.includes("text/plain")) {
+          clipText += await (await item.getType("text/plain")).text()
+        }
+      }
+      if (files.length) return void scan.start({ files, source: "paste" })
+      if (looksLikeReceiptText(clipText))
+        return void scan.start({ text: clipText, source: "paste" })
+      const flat = clipText.replace(/\s+/g, " ").trim()
+      if (!flat) return toast.show("The clipboard is empty")
+      if (field.current) field.current.textContent = flat
+      setText(flat)
+    } catch {
+      toast.show(
+        "Couldn't read the clipboard. Allow it, or long-press the field and Paste.",
+        {
+          tone: "error",
+        },
+      )
+    }
+  }
+
   const quick = async (e?: FormEvent) => {
     e?.preventDefault()
     const value = text.trim()
@@ -145,7 +181,19 @@ export function AddSheet() {
           onSubmit={() => void quick()}
           onFiles={(files) => void scan.start({ files, source: "paste" })}
           onReceiptText={(t) => void scan.start({ text: t, source: "paste" })}
+          twoButtons={canReadClipboard}
         />
+        {canReadClipboard ? (
+          <button
+            type="button"
+            aria-label="Paste from clipboard"
+            onClick={() => void pasteFromClipboard()}
+            disabled={scan.busy}
+            className="absolute top-2 right-12 flex size-9 items-center justify-center rounded-xl text-muted transition hover:bg-surface-2 hover:text-ink disabled:opacity-50"
+          >
+            <ClipboardPaste className="size-4" />
+          </button>
+        ) : null}
         <button
           type="submit"
           aria-label="Parse"
@@ -215,7 +263,9 @@ function QuickField({
   onSubmit,
   onFiles,
   onReceiptText,
+  twoButtons,
 }: {
+  twoButtons?: boolean
   fieldRef: RefObject<HTMLDivElement | null>
   onChange: (text: string) => void
   onSubmit: () => void
@@ -266,7 +316,10 @@ function QuickField({
         }
         onChange(e.currentTarget.innerText.replace(/\s+/g, " "))
       }}
-      className="min-h-13 w-full rounded-2xl border border-line bg-surface py-3 pr-13 pl-4 text-[17px] leading-7 break-words outline-none empty:before:pointer-events-none empty:before:text-faint empty:before:content-[attr(data-placeholder)] focus:border-accent focus:ring-2 focus:ring-accent/20"
+      className={cx(
+        "min-h-13 w-full rounded-2xl border border-line bg-surface py-3 pl-4 text-[17px] leading-7 break-words outline-none empty:before:pointer-events-none empty:before:text-faint empty:before:content-[attr(data-placeholder)] focus:border-accent focus:ring-2 focus:ring-accent/20",
+        twoButtons ? "pr-23" : "pr-13",
+      )}
     />
   )
 }

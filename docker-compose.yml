@@ -77,6 +77,33 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # HTTPS (profile "https"): Caddy terminates TLS for APP_DOMAIN and forwards
+  # to the app. How the certificate is obtained is set by TLS_MODE; with
+  # "dns" the DNS provider is just DNS_PLUGIN / DNS_PROVIDER / DNS_API_TOKEN.
+  # Point APP_DOMAIN at the address in APP_BIND (e.g. your Tailscale IP).
+  proxy:
+    build:
+      context: ./docker/caddy
+      args:
+        DNS_PLUGIN: ${DNS_PLUGIN:-}
+    container_name: finansiap-proxy
+    profiles: ["https"]
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-}
+      TLS_MODE: ${TLS_MODE:-dns}
+      DNS_PROVIDER: ${DNS_PROVIDER:-}
+      DNS_API_TOKEN: ${DNS_API_TOKEN:-}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+      - ./certs:/certs:ro
+    ports:
+      - "${APP_BIND:-127.0.0.1}:443:443"
+      - "${APP_BIND:-127.0.0.1}:80:80" # redirects to https
+    depends_on:
+      - app
+    restart: unless-stopped
+
   # Optional: containerised Ollama (needs the NVIDIA container toolkit).
   ollama:
     image: ollama/ollama:latest
@@ -106,3 +133,5 @@ volumes:
   redis_data:
   uploads:
   ollama_models:
+  caddy_data:
+  caddy_config:

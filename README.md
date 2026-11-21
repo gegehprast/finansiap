@@ -49,7 +49,21 @@ APP_BIND=100.x.y.z    # your machine's Tailscale IP (tailscale ip -4)
 
 Then open `http://100.x.y.z:3001` on the phone. Docker publishes the port itself, so no firewall rule for 3001 is needed.
 
-Over plain HTTP everything works except installing the app, the share target and the offline cache (they need HTTPS). For HTTPS, use `tailscale serve --bg 3001` if your control server issues certificates (Tailscale does; Headscale doesn't), or put a reverse proxy with a real certificate in front.
+Over plain HTTP everything works except installing the app, the share target, the offline cache and one-tap paste (they need HTTPS).
+
+### HTTPS
+
+`tailscale serve --bg 3001` works if your control server issues certificates (Tailscale does; Headscale doesn't). Otherwise use the bundled Caddy proxy (compose profile `https`). It listens on `APP_BIND:443` and gets a certificate in one of three ways (`TLS_MODE`):
+
+- `dns`: automatic Let's Encrypt certificates through the DNS-01 challenge. Caddy writes a temporary TXT record with your DNS provider's API, so nothing has to be reachable from the internet. The provider is configuration, not code: `DNS_PLUGIN` is any module from [caddy-dns](https://github.com/caddy-dns), `DNS_PROVIDER` its name, `DNS_API_TOKEN` a token that can edit the domain's records.
+- `internal`: Caddy's private CA. Install its root certificate on each device once.
+- `files`: your own `certs/cert.pem` and `certs/key.pem`.
+
+Setup for `dns`:
+
+1. Add an A record `APP_DOMAIN` → your Tailscale IP. Only tailnet devices can connect to it.
+2. Fill in the HTTPS block of `.env` (see `.env.example`) and set `COMPOSE_PROFILES=https`.
+3. `bun run rebuild`, then open `https://APP_DOMAIN`. Set `APP_URL` and `CORS_ORIGIN` to it once it works.
 
 ## Develop
 
