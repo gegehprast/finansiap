@@ -1,20 +1,20 @@
 import {
   ArrowLeftRight,
   Camera,
-  ClipboardPaste,
   FileUp,
   Minus,
   Plus,
   Sparkles,
 } from "lucide-react"
-import { type FormEvent, useEffect, useRef, useState } from "react"
+import { type FormEvent, type RefObject, useRef, useState } from "react"
 import { useUi } from "@/components/app-state"
-import { Button, Sheet, Spinner, Textarea, useToast } from "@/components/ui"
+import { Sheet, Spinner, useToast } from "@/components/ui"
 import { api, errorMessage, unwrap } from "@/lib/api"
 import { timeZone } from "@/lib/format"
 import {
   DuplicateScanError,
   extractTransfer,
+  looksLikeReceiptText,
   type ScanSource,
   uploadScan,
 } from "@/lib/scan"
@@ -100,11 +100,14 @@ export function AddSheet() {
   )
   const [text, setText] = useState("")
   const [parsing, setParsing] = useState(false)
-  const [pasteBox, setPasteBox] = useState(false)
-  const [pasteText, setPasteText] = useState("")
+  const field = useRef<HTMLDivElement>(null)
+  const clear = () => {
+    if (field.current) field.current.textContent = ""
+    setText("")
+  }
 
-  const quick = async (e: FormEvent) => {
-    e.preventDefault()
+  const quick = async (e?: FormEvent) => {
+    e?.preventDefault()
     const value = text.trim()
     if (!value) return
     setParsing(true)
@@ -115,7 +118,7 @@ export function AddSheet() {
         }),
       )
       if (draft) {
-        setText("")
+        clear()
         ui.openEditor({ mode: "create", draft, origin: "quick" })
       } else {
         toast.show("Couldn't find an amount — ask the model instead?", {
@@ -132,50 +135,21 @@ export function AddSheet() {
     }
   }
 
-  const paste = async () => {
-    // Try the async clipboard (images + text); fall back to a paste box.
-    try {
-      if (navigator.clipboard && "read" in navigator.clipboard) {
-        const items = await navigator.clipboard.read()
-        const files: File[] = []
-        let clipText = ""
-        for (const item of items) {
-          const imageType = item.types.find((t) => t.startsWith("image/"))
-          if (imageType) {
-            const blob = await item.getType(imageType)
-            files.push(new File([blob], "pasted.png", { type: imageType }))
-          } else if (item.types.includes("text/plain")) {
-            clipText += await (await item.getType("text/plain")).text()
-          }
-        }
-        if (files.length || clipText.trim()) {
-          await scan.start({ files, text: clipText, source: "paste" })
-          return
-        }
-      }
-    } catch {
-      // permission denied / unsupported
-    }
-    setPasteBox(true)
-  }
-
   return (
     <Sheet open={ui.addOpen} onClose={ui.closeAdd} title="Add">
       {pickers.inputs}
       <form onSubmit={quick} className="relative">
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="coffee 35k gopay"
-          aria-label="Quick add"
-          autoComplete="off"
-          enterKeyHint="go"
-          className="h-13 w-full rounded-2xl border border-line bg-surface px-4 pr-12 text-[17px] outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
+        <QuickField
+          fieldRef={field}
+          onChange={setText}
+          onSubmit={() => void quick()}
+          onFiles={(files) => void scan.start({ files, source: "paste" })}
+          onReceiptText={(t) => void scan.start({ text: t, source: "paste" })}
         />
         <button
           type="submit"
           aria-label="Parse"
-          className="absolute top-1/2 right-2 flex size-9 -translate-y-1/2 items-center justify-center rounded-xl bg-accent text-white dark:text-[#0b1a13]"
+          className="absolute top-2 right-2 flex size-9 items-center justify-center rounded-xl bg-accent text-white dark:text-[#0b1a13]"
         >
           {parsing ? (
             <Spinner className="size-4" />
@@ -185,10 +159,11 @@ export function AddSheet() {
         </button>
       </form>
       <p className="mt-1.5 px-1 text-[13px] text-faint">
-        Amount, wallet, and what it was. "500rb bca to gopay", "+10jt salary".
+        Amount, wallet, and what it was: "500rb bca to gopay", "+10jt salary".
+        Or paste a receipt (image or text) here to read it.
       </p>
 
-      <div className="mt-5 grid grid-cols-3 gap-2">
+      <div className="mt-5 grid grid-cols-2 gap-2">
         <BigAction
           icon={<Camera />}
           label="Camera"
@@ -201,51 +176,7 @@ export function AddSheet() {
           onClick={pickers.openUpload}
           busy={scan.busy}
         />
-        <BigAction
-          icon={<ClipboardPaste />}
-          label="Paste"
-          onClick={() => void paste()}
-          busy={scan.busy}
-        />
       </div>
-
-      {pasteBox && !pasteText ? (
-        <div className="mt-4 space-y-1.5">
-          <PasteTarget
-            onFiles={(files) => void scan.start({ files, source: "paste" })}
-            onText={setPasteText}
-          />
-          <p className="px-1 text-[13px] text-faint">
-            {window.isSecureContext
-              ? "Couldn't read the clipboard directly. Long-press the box above and choose Paste."
-              : "Reading the clipboard with one tap needs HTTPS. Long-press the box above and choose Paste — images and text both work."}
-          </p>
-        </div>
-      ) : null}
-
-      {pasteBox && pasteText ? (
-        <div className="mt-4 space-y-2">
-          <Textarea
-            value={pasteText}
-            onChange={(e) => setPasteText(e.target.value)}
-            rows={5}
-            aria-label="Pasted text"
-          />
-          <Button
-            variant="primary"
-            className="w-full"
-            disabled={!pasteText.trim()}
-            loading={scan.busy}
-            onClick={() =>
-              void scan
-                .start({ text: pasteText, source: "paste" })
-                .then(() => setPasteText(""))
-            }
-          >
-            Read it
-          </Button>
-        </div>
-      ) : null}
 
       <div className="mt-5 grid grid-cols-3 gap-2">
         <BigAction
@@ -272,43 +203,70 @@ export function AddSheet() {
 }
 
 /**
- * A paste target that accepts images, not just text. A <textarea> can only
- * receive text, and mobile browsers don't even offer "Paste" on one when the
- * clipboard holds an image; a contenteditable area gets both. Nothing typed
- * or pasted stays in it: the content is handed off and the area is cleared.
+ * The quick-add field. It is a contenteditable rather than an <input>: phone
+ * browsers only offer "Paste" in a text input when the clipboard holds text,
+ * while an editable area also takes images. Typing works as in a one-line
+ * input (Enter submits). A pasted image, or pasted text that looks like a
+ * receipt, is handed off to be read; anything else is pasted as plain text.
  */
-function PasteTarget({
+function QuickField({
+  fieldRef,
+  onChange,
+  onSubmit,
   onFiles,
-  onText,
+  onReceiptText,
 }: {
+  fieldRef: RefObject<HTMLDivElement | null>
+  onChange: (text: string) => void
+  onSubmit: () => void
   onFiles: (files: File[]) => void
-  onText: (text: string) => void
+  onReceiptText: (text: string) => void
 }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => ref.current?.focus(), [])
   return (
-    // biome-ignore lint/a11y/useSemanticElements: needs contenteditable to receive pasted images
+    // biome-ignore lint/a11y/useSemanticElements: an <input> can't receive pasted images on phones
     <div
+      ref={fieldRef}
       role="textbox"
       tabIndex={0}
-      aria-label="Paste a receipt image or text here"
-      ref={ref}
+      aria-label="Quick add, or paste a receipt"
+      aria-multiline="false"
       contentEditable
       suppressContentEditableWarning
+      enterKeyHint="go"
+      autoCapitalize="off"
+      autoCorrect="off"
+      spellCheck={false}
+      data-placeholder="coffee 35k gopay"
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault()
+          onSubmit()
+        }
+      }}
+      onInput={(e) => {
+        const el = e.currentTarget
+        // Leftover <br> / images (e.g. from a drop) would hide the placeholder.
+        if (!el.innerText.trim() || el.querySelector("img")) {
+          const text = el.innerText.trim() ? el.innerText : ""
+          el.textContent = text
+        }
+        onChange(el.innerText.replace(/\s+/g, " "))
+      }}
       onPaste={(e) => {
         e.preventDefault()
         const data = extractTransfer(e.clipboardData)
         if (!data) return
-        if (data.files.length) onFiles(data.files)
-        else if (data.text) onText(data.text)
+        if (data.files.length) return onFiles(data.files)
+        const text = data.text ?? ""
+        if (looksLikeReceiptText(text)) return onReceiptText(text)
+        const flat = text.replace(/\s+/g, " ")
+        // insertText keeps the caret and undo history.
+        if (!document.execCommand("insertText", false, flat)) {
+          e.currentTarget.textContent += flat
+        }
+        onChange(e.currentTarget.innerText.replace(/\s+/g, " "))
       }}
-      onInput={(e) => {
-        // Typed (not pasted) input: move it to the text box.
-        const text = e.currentTarget.innerText
-        e.currentTarget.textContent = ""
-        if (text.trim()) onText(text)
-      }}
-      className="flex min-h-28 items-center justify-center rounded-xl border-2 border-dashed border-accent/50 bg-surface px-4 text-center text-sm text-muted outline-none focus:border-accent empty:before:content-['Paste_here'] empty:before:text-faint"
+      className="min-h-13 w-full rounded-2xl border border-line bg-surface py-3 pr-13 pl-4 text-[17px] leading-7 break-words outline-none empty:before:pointer-events-none empty:before:text-faint empty:before:content-[attr(data-placeholder)] focus:border-accent focus:ring-2 focus:ring-accent/20"
     />
   )
 }
