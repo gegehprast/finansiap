@@ -16,8 +16,14 @@ const MAX_PIXELS = 1_600_000
 const MAX_PDF_PAGES = 4
 /** Pages per scan (the server's limit). */
 export const MAX_SCAN_PAGES = 6
-/** Taller than this (height / width) is cut into strips. */
-const STRIP_ASPECT = 2.2
+/**
+ * Strips only help when shrinking the whole image to the size limits would
+ * make it too narrow to read. A normal phone screenshot (20:9, ~850 px wide
+ * once shrunk) stays one image; a long scrolling screenshot or a receipt
+ * photographed small gets strips.
+ */
+const STRIP_MIN_ASPECT = 2.2
+const MIN_READABLE_WIDTH = 800
 /** Strip width: enough for receipt text, small enough to fit 1.6 MP strips. */
 const STRIP_WIDTH = 1200
 const MAX_STRIPS = 4
@@ -140,7 +146,17 @@ export async function prepareImage(
       w: img.width,
       h: img.height,
     }
-    if (crop.h / crop.w <= STRIP_ASPECT || maxStrips < 2)
+    const fitScale = Math.min(
+      1,
+      MAX_TALL_EDGE / crop.h,
+      Math.sqrt(MAX_PIXELS / (crop.w * crop.h)),
+    )
+    const fittedWidth = crop.w * fitScale
+    if (
+      crop.h / crop.w <= STRIP_MIN_ASPECT ||
+      fittedWidth >= Math.min(MIN_READABLE_WIDTH, crop.w) ||
+      maxStrips < 2
+    )
       return [await drawRegion(img, crop)]
 
     let width = Math.min(crop.w, STRIP_WIDTH)

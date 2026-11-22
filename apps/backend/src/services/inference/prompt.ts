@@ -72,13 +72,7 @@ Rules for numbers:
 - IDR, VND, KRW and JPY amounts are never fractional. Both "." and "," are thousands separators there: "68.200" is 68200 and "20,000" is 20000, never 68.2 or 20. This is only for money.
 - Quantities can be fractional (litres, kg): "Volume 28.43L" or "28,430 L" of fuel is quantity 28.43, and "0.512 kg" is 0.512.
 - total is the final amount actually paid (after tax, service, shipping, discount). On marketplace receipts that is "Total Tagihan" / "Total Pembayaran". Never invent numbers; use null when not visible.
-- Every price line between the items and the total goes into exactly one field, summed:
-  - tax: VAT / PPN / PB1 / GST / sales tax lines.
-  - serviceCharge: restaurant "service", "SC" lines.
-  - shipping: shipping and delivery ("ongkos kirim", "ongkir", "delivery fee"), shipping insurance ("asuransi pengiriman"), and platform / app / admin / handling / packaging fees ("biaya layanan", "biaya jasa aplikasi", "biaya penanganan", "biaya kemasan", "service fee" on apps).
-  - discount: every voucher, promo, coupon, cashback applied and "potongan", as one positive number. "Voucher dari platform -Rp35.910" and "Voucher ongkir -Rp11.500" give discount 47410.
-  - A summary line that repeats something already in items (e.g. "Total proteksi produk" when "Proteksi Produk" is an item) is not counted again.
-- After filling them, check: items + tax + serviceCharge + shipping + tip - discount = total. If it doesn't add up, you missed a line.
+- charges: copy EVERY line printed between the purchased items and the final total, one entry each, in order: label exactly as printed, amount as printed with its sign (discounts, vouchers and promos are negative). Include subtotals, taxes, service charges, delivery, insurance, app / service fees ("biaya layanan"), tips, vouchers and discounts. Don't add them up, don't skip any, don't merge two lines. Example: [{"label":"Ongkos kirim","amount":22000},{"label":"Biaya layanan","amount":15100},{"label":"Diskon 25%","amount":-30000}].
 - subtotal is the amount before tax/service if printed.
 - For statementRows use negative amounts for money going out and positive for money coming in.
 

@@ -13,7 +13,10 @@ const num = z.preprocess((v) => {
   if (v === null || v === undefined || v === "") return null
   if (typeof v === "number") return Number.isFinite(v) ? v : null
   if (typeof v === "string") {
-    const cleaned = v.replace(/[^\d.,-]/g, "")
+    const raw = v.replace(/[^\d.,-]/g, "")
+    // Sign handled separately so "-10.000" reads as -10000, not -10.
+    const negative = raw.startsWith("-")
+    const cleaned = raw.replace(/-/g, "")
     // "35.000" / "1.234.567" => thousands dots; "12,50" => decimal comma
     let normal = cleaned
     if (/^\d{1,3}(\.\d{3})+$/.test(cleaned)) normal = cleaned.replace(/\./g, "")
@@ -21,7 +24,7 @@ const num = z.preprocess((v) => {
       normal = cleaned.replace(/,/g, "")
     else if (/^\d+,\d{1,2}$/.test(cleaned)) normal = cleaned.replace(",", ".")
     const n = Number(normal)
-    return Number.isFinite(n) ? n : null
+    return Number.isFinite(n) ? (negative ? -n : n) : null
   }
   return null
 }, z.number().nullable())
@@ -60,6 +63,22 @@ export const ExtractionSchema = z.object({
   discount: num,
   /** Marketplace or app the order went through (Tokopedia, GoFood…). */
   platform: str,
+  /**
+   * Every line between the items and the total, as printed. The model only
+   * copies them; bucketCharges() sorts and sums them into tax / service /
+   * shipping / tip / discount, which small models do unreliably.
+   */
+  charges: z
+    .array(
+      z.object({
+        label: z.preprocess(
+          (v) => (typeof v === "string" ? v.trim() : ""),
+          z.string(),
+        ),
+        amount: num,
+      }),
+    )
+    .catch([]),
   items: z
     .array(
       z.object({
@@ -143,12 +162,18 @@ export const EXTRACTION_JSON_SCHEMA = {
     currency: nullable("string"),
     total: nullable("number"),
     subtotal: nullable("number"),
-    tax: nullable("number"),
-    serviceCharge: nullable("number"),
-    shipping: nullable("number"),
-    tip: nullable("number"),
-    discount: nullable("number"),
     platform: nullable("string"),
+    charges: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          label: { type: "string" },
+          amount: nullable("number"),
+        },
+        required: ["label", "amount"],
+      },
+    },
     items: {
       type: "array",
       items: {
@@ -213,12 +238,8 @@ export const EXTRACTION_JSON_SCHEMA = {
     "currency",
     "total",
     "subtotal",
-    "tax",
-    "serviceCharge",
-    "shipping",
-    "tip",
-    "discount",
     "platform",
+    "charges",
     "items",
     "paymentMethod",
     "paymentProvider",
@@ -344,6 +365,121 @@ function scaleAll(x: Extraction): void {
   for (const item of x.items) {
     item.total = scale(item.total)
     item.unitPrice = scale(item.unitPrice)
+  }
+}
+
+export type ChargeBucket =
+  | "skip"
+  | "tax"
+  | "service"
+  | "shipping"
+  | "tip"
+  | "discount"
+  | "other"
+
+/**
+ * Which bucket a printed price line belongs to. Order matters: totals and
+ * payment lines first (they repeat other numbers), then the specific kinds.
+ */
+export function classifyCharge(label: string, amount: number): ChargeBucket {
+  const l = label.toLowerCase()
+  if (
+    /sub\s*-?total|^total\s*:?\s*$|grand total|\btotal (belanja|harga|tagihan|bayar|pembayaran|pesanan|item|order|amount|due)|tunai|kembali|kembalian|\bchange\b|\bcash\b|dibayar|\bbayar\b|\bpaid\b|dpp|harga jual|saldo|poin|points?\b/.test(
+      l,
+    )
+  )
+    return "skip"
+  if (
+    amount < 0 ||
+    /diskon|discount|voucher|potongan|promo|cashback|hemat|coupon|kupon|rabat|\bdisc\b/.test(
+      l,
+    )
+  )
+    return "discount"
+  if (/pajak|ppn|pb1|pb 1|\bvat\b|\bgst\b|\btax\b|ppn/.test(l)) return "tax"
+  if (/service charge|\bsc\b|servis|service \d+%/.test(l)) return "service"
+  if (/\btip\b|tips|gratuity|tip driver|tip pengemudi/.test(l)) return "tip"
+  if (
+    /ongkir|ongkos|kirim|delivery|pengiriman|shipping|asuransi|insurance|biaya|\bfee\b|layanan|admin|kemasan|packaging|handling|aplikasi|platform|parkir|toll|tol\b/.test(
+      l,
+    )
+  )
+    return "shipping"
+  return "other"
+}
+
+/**
+ * Turn the copied charge lines into the breakdown fields. Unknown positive
+ * lines become items (named as printed) so nothing disappears silently.
+ * No-op when the model returned no charges.
+ */
+export function bucketCharges(x: Extraction): void {
+  if (x.charges.length === 0) return
+  const items = x.items
+  // Identical lines are normally real (two "Diskon ongkir -10.000"
+  // vouchers). Only when counting them all breaks the totals, and counting
+  // them once balances, were they copied twice from overlapping parts.
+  const all = sortCharges(x, items, false)
+  if (!totalsMismatch({ ...x, ...all })) return void Object.assign(x, all)
+  const once = sortCharges(x, items, true)
+  Object.assign(x, totalsMismatch({ ...x, ...once }) ? all : once)
+}
+
+function sortCharges(
+  x: Extraction,
+  baseItems: Extraction["items"],
+  dedupe: boolean,
+): Pick<
+  Extraction,
+  "items" | "tax" | "serviceCharge" | "shipping" | "tip" | "discount"
+> {
+  const sums = { tax: 0, service: 0, shipping: 0, tip: 0, discount: 0 }
+  const items = [...baseItems]
+  const seen = new Set<string>()
+  for (const c of x.charges) {
+    if (c.amount === null || c.amount === 0 || !c.label) continue
+    const key = `${c.label.toLowerCase()}|${c.amount}`
+    if (dedupe && seen.has(key)) continue
+    seen.add(key)
+    const bucket = classifyCharge(c.label, c.amount)
+    if (bucket === "skip") continue
+    if (bucket === "other") {
+      // A summary of an item already listed ("Total proteksi produk" next
+      // to the item "Proteksi Produk") is a repeat, not a new line.
+      const words = new Set(
+        c.label
+          .toLowerCase()
+          .split(/[^a-z0-9]+/)
+          .filter((w) => w.length > 2 && w !== "total"),
+      )
+      const amount = Math.abs(c.amount)
+      const repeat = items.some(
+        (i) =>
+          i.total === amount &&
+          i.name
+            .toLowerCase()
+            .split(/[^a-z0-9]+/)
+            .some((w) => words.has(w)),
+      )
+      if (!repeat)
+        items.push({
+          name: c.label,
+          quantity: null,
+          unitPrice: null,
+          total: amount,
+        })
+      continue
+    }
+    sums[bucket] += Math.abs(c.amount)
+  }
+  const orNull = (n: number) => (n === 0 ? null : n)
+  return {
+    items,
+    tax: orNull(sums.tax),
+    serviceCharge: orNull(sums.service),
+    shipping: orNull(sums.shipping),
+    tip: orNull(sums.tip),
+    discount: orNull(sums.discount),
   }
 }
 

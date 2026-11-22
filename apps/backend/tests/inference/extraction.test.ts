@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import { normalizeName } from "@/services/counterparties"
 import {
+  bucketCharges,
+  classifyCharge,
   dropOverlapRepeats,
   ExtractionSchema,
   fixThousandsSeparators,
@@ -26,6 +28,8 @@ describe("ExtractionSchema coercion", () => {
     expect(x.tax).toBe(1250000)
     expect(x.tip).toBe(12.5)
     expect(x.subtotal).toBe(1234.56)
+    expect(extraction({ total: "-10.000" }).total).toBe(-10000)
+    expect(extraction({ total: "-Rp 1.250" }).total).toBe(-1250)
   })
 
   test("defaults missing fields and bad values", () => {
@@ -214,6 +218,80 @@ describe("fixThousandsSeparators", () => {
     })
     expect(dropOverlapRepeats(real)).toBe(0)
     expect(real.items).toHaveLength(3)
+  })
+
+  test("charges: GrabFood receipt sorts into shipping & fees and discount", () => {
+    const x = extraction({
+      currency: "IDR",
+      total: 149600,
+      items: [{ name: "Persian Lamb Biryani", quantity: 1, total: 159500 }],
+      charges: [
+        { label: "Subtotal", amount: 159500 },
+        { label: "Ongkos kirim", amount: 22000 },
+        { label: "Biaya layanan mitra & resto", amount: 3000 },
+        { label: "Biaya layanan", amount: 15100 },
+        { label: "Diskon ongkir Rp10.000", amount: -10000 },
+        { label: "Diskon 25% (s.d. Rp30.000)", amount: -30000 },
+        { label: "Diskon ongkir Rp10.000", amount: "-10.000" },
+      ],
+    })
+    // "Diskon ongkir -10.000" twice is two real vouchers: both count.
+    bucketCharges(x)
+    expect(x.shipping).toBe(40100)
+    expect(x.discount).toBe(50000)
+    expect(x.items).toHaveLength(1)
+    expect(totalsMismatch(x)).toBeNull()
+  })
+
+  test("charges: a line copied twice from overlapping parts counts once", () => {
+    const x = extraction({
+      currency: "IDR",
+      total: 52000,
+      items: [{ name: "Nasi", total: 50000 }],
+      charges: [
+        { label: "Biaya layanan", amount: 2000 },
+        { label: "Biaya layanan", amount: 2000 },
+      ],
+    })
+    bucketCharges(x)
+    expect(x.shipping).toBe(2000)
+  })
+
+  test("charges: Tokopedia receipt", () => {
+    const x = extraction({
+      currency: "IDR",
+      total: 379040,
+      items: [
+        { name: "Ringke protector", quantity: 1, total: 399000 },
+        { name: "Proteksi Produk", quantity: 1, total: 13450 },
+      ],
+      charges: [
+        { label: "SUBTOTAL HARGA PRODUK", amount: 399000 },
+        { label: "Voucher dari platform", amount: -35910 },
+        { label: "Total ongkos kirim", amount: 11500 },
+        { label: "Voucher ongkir platform", amount: -11500 },
+        { label: "Total proteksi produk", amount: 13450 },
+        { label: "Asuransi pengiriman", amount: 2500 },
+        { label: "TOTAL BELANJA", amount: 379040 },
+        { label: "TOTAL TAGIHAN", amount: 379040 },
+      ],
+    })
+    bucketCharges(x)
+    expect(x.shipping).toBe(14000)
+    expect(x.discount).toBe(47410)
+    expect(x.items).toHaveLength(2)
+    expect(totalsMismatch(x)).toBeNull()
+  })
+
+  test("classifyCharge buckets", () => {
+    expect(classifyCharge("PB1 10%", 12273)).toBe("tax")
+    expect(classifyCharge("Service 5%", 6000)).toBe("service")
+    expect(classifyCharge("Tip driver", 5000)).toBe("tip")
+    expect(classifyCharge("Biaya jasa aplikasi", 1000)).toBe("shipping")
+    expect(classifyCharge("Potongan member", 2000)).toBe("discount")
+    expect(classifyCharge("Grand Total", 99000)).toBe("skip")
+    expect(classifyCharge("Kembalian", 500)).toBe("skip")
+    expect(classifyCharge("Bungkus", 2000)).toBe("other")
   })
 
   test("leaves correct IDR and cent currencies alone", () => {

@@ -6,6 +6,7 @@ import { getDatabase } from "@/db/client"
 import { receipts } from "@/db/schemas"
 import { publishToUser } from "@/services/events"
 import {
+  bucketCharges,
   dropOverlapRepeats,
   EXTRACTION_JSON_SCHEMA,
   type Extraction,
@@ -236,6 +237,8 @@ async function processJob(job: ReceiptJob): Promise<void> {
       continue
     }
     const candidate = parsed.data
+    // The model copied the price lines; sort and sum them here.
+    bucketCharges(candidate)
     if (fixThousandsSeparators(candidate)) {
       logger.debug("Rescaled amounts read with a decimal point", {
         receiptId: receipt.id,
