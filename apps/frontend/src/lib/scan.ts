@@ -1,4 +1,5 @@
 import { ApiError, authFetch, type Receipt } from "@/lib/api"
+import { askCrops, type CropRect, WHOLE } from "@/lib/crop"
 import { timeZone } from "@/lib/format"
 
 /**
@@ -16,7 +17,9 @@ const MAX_PIXELS = 1_600_000
 const MAX_PDF_PAGES = 4
 /** Pages per scan (the server's limit). */
 export const MAX_SCAN_PAGES = 6
-async function loadImage(file: Blob): Promise<ImageBitmap | HTMLImageElement> {
+export async function loadImage(
+  file: Blob,
+): Promise<ImageBitmap | HTMLImageElement> {
   if ("createImageBitmap" in window) {
     try {
       return await createImageBitmap(file, { imageOrientation: "from-image" })
@@ -49,14 +52,22 @@ function canvasToJpeg(
 }
 
 /**
- * Prepare a photo for reading: the whole frame as the user took it, only
- * scaled down to the size limits. No cropping or splitting: for a long
+ * Prepare a photo for reading: the region the user cropped to (the whole
+ * frame by default), scaled down to the size limits. Never split: for a long
  * receipt the user takes several photos and adds them as parts.
  */
-export async function prepareImage(file: Blob): Promise<File> {
+export async function prepareImage(
+  file: Blob,
+  crop: CropRect = WHOLE,
+): Promise<File> {
   const img = await loadImage(file)
   try {
-    return await drawRegion(img, { x: 0, y: 0, w: img.width, h: img.height })
+    return await drawRegion(img, {
+      x: crop.x * img.width,
+      y: crop.y * img.height,
+      w: Math.max(1, crop.w * img.width),
+      h: Math.max(1, crop.h * img.height),
+    })
   } finally {
     if ("close" in img) img.close()
   }
@@ -150,21 +161,26 @@ export async function uploadScan(input: ScanInput): Promise<Receipt> {
   let originalName: string | null = null
   let originalMime: string | null = null
 
+  const isImage = (file: File) =>
+    file.type.startsWith("image/") ||
+    /\.(jpe?g|png|webp|heic|heif|gif)$/i.test(file.name)
+  const isPdf = (file: File) =>
+    file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")
+  // Crop every photo first (throws ScanCancelled if the user backs out).
+  const photos = (input.files ?? [])
+    .filter((f) => !isPdf(f) && isImage(f))
+    .slice(0, MAX_SCAN_PAGES)
+  const crops = await askCrops(photos)
+
   for (const file of input.files ?? []) {
     originalName ??= file.name
     originalMime ??= file.type
-    if (
-      file.type === "application/pdf" ||
-      file.name.toLowerCase().endsWith(".pdf")
-    ) {
+    if (isPdf(file)) {
       const pdf = await pdfToImages(file)
       images.push(...pdf.images)
       if (pdf.text) texts.push(pdf.text)
-    } else if (
-      file.type.startsWith("image/") ||
-      /\.(jpe?g|png|webp|heic|heif|gif)$/i.test(file.name)
-    ) {
-      images.push(await prepareImage(file))
+    } else if (isImage(file)) {
+      images.push(await prepareImage(file, crops[photos.indexOf(file)]))
     } else if (
       file.type.startsWith("text/") ||
       /\.(txt|eml|html?)$/i.test(file.name)
@@ -222,8 +238,11 @@ export async function addScanPages(
   const room = MAX_SCAN_PAGES - receipt.pageCount
   if (room <= 0)
     throw new Error(`A scan can have at most ${MAX_SCAN_PAGES} parts`)
+  const picked = files.slice(0, room)
+  const crops = await askCrops(picked)
   const images: File[] = []
-  for (const file of files.slice(0, room)) images.push(await prepareImage(file))
+  for (const [i, file] of picked.entries())
+    images.push(await prepareImage(file, crops[i]))
   const form = new FormData()
   for (const img of images.slice(0, room)) form.append("files", img)
   form.set("tz", timeZone)

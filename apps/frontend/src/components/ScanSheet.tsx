@@ -19,6 +19,7 @@ import {
   type Receipt,
   type TransactionInput,
 } from "@/lib/api"
+import { ScanCancelled } from "@/lib/crop"
 import { dayLabel, money } from "@/lib/format"
 import {
   accountOptions,
@@ -226,7 +227,8 @@ function useAddPart(receipt: Receipt) {
           await addScanPages(receipt, files, position)
           toast.show("Added. Reading all parts…")
         } catch (err) {
-          toast.show(errorMessage(err), { tone: "error" })
+          if (!(err instanceof ScanCancelled))
+            toast.show(errorMessage(err), { tone: "error" })
         } finally {
           setBusy(null)
         }

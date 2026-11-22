@@ -11,6 +11,7 @@ import { type FormEvent, type RefObject, useRef, useState } from "react"
 import { useUi } from "@/components/app-state"
 import { cx, Sheet, Spinner, useToast } from "@/components/ui"
 import { api, errorMessage, unwrap } from "@/lib/api"
+import { ScanCancelled } from "@/lib/crop"
 import { timeZone } from "@/lib/format"
 import {
   DuplicateScanError,
@@ -36,6 +37,7 @@ export function useStartScan() {
       const receipt = await uploadScan(input)
       ui.openScan(receipt.id)
     } catch (e) {
+      if (e instanceof ScanCancelled) return
       if (e instanceof DuplicateScanError) {
         toast.show("You already scanned this", {
           action: { label: "Open it", run: () => ui.openScan(e.receiptId) },

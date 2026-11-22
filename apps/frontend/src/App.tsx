@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { Link, Redirect, Route, Switch, useLocation } from "wouter"
 import { AddSheet, useFilePickers, useStartScan } from "@/components/AddSheet"
 import { UiProvider, useUi } from "@/components/app-state"
+import { CropHost } from "@/components/CropHost"
 import { EditorSheet } from "@/components/EditorSheet"
 import { ScanSheet } from "@/components/ScanSheet"
 import { TxDetailSheet } from "@/components/TxDetailSheet"
@@ -94,6 +95,7 @@ function Shell() {
       <AddSheet />
       <EditorSheet />
       <ScanSheet />
+      <CropHost />
       <TxDetailSheet />
     </div>
   )
