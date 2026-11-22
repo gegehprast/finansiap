@@ -1,3 +1,4 @@
+import { Pencil } from "lucide-react"
 import { cx } from "@/components/ui"
 import type { Budget } from "@/lib/api"
 import { money } from "@/lib/format"
@@ -36,17 +37,25 @@ export function carriedLabel(b: Budget): string | null {
 export function BudgetBar({
   budget: b,
   thick,
+  editable,
 }: {
   budget: Budget
   thick?: boolean
+  /** Show a pencil: the row opens an editor. */
+  editable?: boolean
 }) {
   const pct = b.available > 0 ? b.spent / b.available : b.spent > 0 ? 2 : 0
   const carried = carriedLabel(b)
   return (
     <div className="text-sm">
       <div className="mb-1 flex justify-between gap-2">
-        <span className="min-w-0 truncate font-medium">
-          {b.categoryIcon} {b.categoryName}
+        <span className="flex min-w-0 items-center gap-1.5 font-medium">
+          <span className="truncate">
+            {b.categoryIcon} {b.categoryName}
+          </span>
+          {editable ? (
+            <Pencil className="size-3.5 shrink-0 text-faint" />
+          ) : null}
         </span>
         <span
           className={cx(

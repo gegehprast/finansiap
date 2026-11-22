@@ -9,6 +9,7 @@ import {
   FolderTree,
   KeyRound,
   LogOut,
+  Pencil,
   PieChart,
   PiggyBank,
   Repeat,
@@ -331,7 +332,7 @@ export function BudgetsPage() {
                   onClick={() => pick(b.categoryId)}
                   aria-label={`Edit ${b.categoryName} budget`}
                 >
-                  <BudgetBar budget={b} thick />
+                  <BudgetBar budget={b} thick editable />
                 </button>
                 <button
                   type="button"
@@ -458,7 +459,10 @@ export function RecurringPage() {
                     aria-label={`Edit ${r.name}`}
                     className="min-w-0 flex-1 text-left"
                   >
-                    <p className="truncate font-medium">{r.name}</p>
+                    <p className="flex items-center gap-1.5 font-medium">
+                      <span className="truncate">{r.name}</span>
+                      <Pencil className="size-3.5 shrink-0 text-faint" />
+                    </p>
                     <p className="truncate text-[13px] text-muted">
                       {t.kind === "income" ? "+" : "−"}
                       {acct ? money(t.amount ?? "0", acct.assetCode) : t.amount}{" "}
