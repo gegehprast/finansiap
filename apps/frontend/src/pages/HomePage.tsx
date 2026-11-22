@@ -3,10 +3,12 @@ import {
   ChevronRight,
   Flag,
   Loader2,
+  Repeat,
   ScanLine,
 } from "lucide-react"
 import { Link } from "wouter"
 import { useUi } from "@/components/app-state"
+import { BudgetBar } from "@/components/BudgetBar"
 import { NetWorthSparkline } from "@/components/NetWorthChart"
 import { TxList } from "@/components/TxList"
 import { Card, cx, Empty } from "@/components/ui"
@@ -16,6 +18,7 @@ import {
   useBudgets,
   useMe,
   useReceipts,
+  useRecurringSuggestions,
   useSummary,
   useTransactions,
 } from "@/lib/queries"
@@ -26,6 +29,7 @@ export function HomePage() {
   const summary = useSummary(now)
   const recent = useTransactions({}, { limit: 8 })
   const budgets = useBudgets(now)
+  const suggestions = useRecurringSuggestions()
   const scans = useReceipts("active")
   const ui = useUi()
   const s = summary.data
@@ -127,46 +131,38 @@ export function HomePage() {
         ) : null}
       </Card>
 
+      {suggestions.data?.length ? (
+        <Link
+          href="/more/recurring"
+          className="flex items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3 text-sm transition hover:bg-surface-2"
+        >
+          <Repeat className="size-4 shrink-0 text-accent" />
+          <span className="min-w-0 flex-1 truncate">
+            {suggestions.data.length === 1
+              ? `${suggestions.data[0]?.name} looks recurring`
+              : `${suggestions.data.length} payments look recurring: ${suggestions.data
+                  .slice(0, 3)
+                  .map((x) => x.name)
+                  .join(", ")}`}
+          </span>
+          <span className="shrink-0 text-accent">Review</span>
+        </Link>
+      ) : null}
+
       {budgets.data && budgets.data.length > 0 ? (
         <Card className="p-4">
           <div className="mb-3 flex items-baseline justify-between">
             <h2 className="font-semibold">Budgets</h2>
             <Link href="/more/budgets" className="text-sm text-accent">
-              Edit
+              {budgets.data.length > 3 ? `All ${budgets.data.length}` : "Edit"}
             </Link>
           </div>
           <ul className="space-y-3">
-            {budgets.data.slice(0, 3).map((b) => {
-              const pct = b.amount > 0 ? b.spent / b.amount : 0
-              return (
-                <li key={b.id} className="text-sm">
-                  <div className="mb-1 flex justify-between">
-                    <span>
-                      {b.categoryIcon} {b.categoryName}
-                    </span>
-                    <span
-                      className={cx("num", pct > 1 ? "text-neg" : "text-muted")}
-                    >
-                      {money(b.spent, b.currency, { compact: true })} /{" "}
-                      {money(b.amount, b.currency, { compact: true })}
-                    </span>
-                  </div>
-                  <div className="h-1.5 rounded-full bg-surface-2">
-                    <div
-                      className={cx(
-                        "h-full rounded-full",
-                        pct > 1
-                          ? "bg-neg"
-                          : pct > 0.85
-                            ? "bg-warn"
-                            : "bg-accent",
-                      )}
-                      style={{ width: `${Math.min(100, pct * 100)}%` }}
-                    />
-                  </div>
-                </li>
-              )
-            })}
+            {budgets.data.slice(0, 3).map((b) => (
+              <li key={b.id}>
+                <BudgetBar budget={b} />
+              </li>
+            ))}
           </ul>
         </Card>
       ) : null}

@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
+import { useToast } from "@/components/ui"
 import {
   api,
   authJson,
@@ -241,10 +242,12 @@ function invalidateMoney(qc: ReturnType<typeof useQueryClient>) {
   ]) {
     void qc.invalidateQueries({ queryKey: [key] })
   }
+  void qc.invalidateQueries({ queryKey: ["recurring", "suggestions"] })
 }
 
 export function useSaveTransaction() {
   const qc = useQueryClient()
+  const toast = useToast()
   return useMutation({
     mutationFn: async ({
       id,
@@ -272,7 +275,10 @@ export function useSaveTransaction() {
         }),
       )
     },
-    onSuccess: () => invalidateMoney(qc),
+    onSuccess: (_, { input }) => {
+      invalidateMoney(qc)
+      void budgetNudge(qc, toast, input)
+    },
   })
 }
 
@@ -379,20 +385,64 @@ export function useNetWorth(range: NetWorthRange) {
   })
 }
 
-export function useBudgets(month: Date) {
+function budgetsQuery(month: Date) {
   const range = monthRange(month)
-  return useQuery({
+  return {
     queryKey: ["budgets", range.from],
     queryFn: async () =>
       unwrap(await api.GET("/api/budgets", { params: { query: range } })),
-    placeholderData: keepPreviousData,
-  })
+  }
+}
+
+export function useBudgets(month: Date) {
+  return useQuery({ ...budgetsQuery(month), placeholderData: keepPreviousData })
+}
+
+/**
+ * After an expense this month is saved: say so when its category's budget
+ * is now over, or close to / on pace for going over.
+ */
+async function budgetNudge(
+  qc: ReturnType<typeof useQueryClient>,
+  toast: ReturnType<typeof useToast>,
+  input: TransactionInput,
+): Promise<void> {
+  if (input.kind !== "expense" || !input.categoryId) return
+  const now = new Date()
+  const when = input.occurredAt ? new Date(input.occurredAt) : now
+  const { from, to } = monthRange(now)
+  if (when < new Date(from) || when >= new Date(to)) return
+  try {
+    const list = await qc.fetchQuery({ ...budgetsQuery(now), staleTime: 0 })
+    const b = list.find((x) => x.categoryId === input.categoryId)
+    if (!b || b.status === "ok") return
+    const name = `${b.categoryIcon ?? ""} ${b.categoryName}`.trim()
+    const opts = { compact: true }
+    toast.show(
+      b.status === "over"
+        ? `${name} is over budget by ${formatMoney(b.spent - b.available, b.currency, opts)}`
+        : b.projected !== null && b.projected > b.available * 1.05
+          ? `${name} is on pace to go over its budget (${formatMoney(b.available - b.spent, b.currency, opts)} left)`
+          : `${name}: ${Math.round((b.spent / b.available) * 100)}% of the budget used`,
+      { tone: b.status === "over" ? "error" : "default", duration: 6000 },
+    )
+  } catch {
+    // a nudge is optional
+  }
 }
 
 export function useCounterparties() {
   return useQuery({
     queryKey: ["counterparties"],
     queryFn: async () => unwrap(await api.GET("/api/counterparties")),
+  })
+}
+
+export function useRecurringSuggestions() {
+  return useQuery({
+    queryKey: ["recurring", "suggestions"],
+    queryFn: async () => unwrap(await api.GET("/api/recurring/suggestions")),
+    staleTime: 5 * 60_000,
   })
 }
 

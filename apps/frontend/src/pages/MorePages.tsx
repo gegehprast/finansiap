@@ -21,6 +21,8 @@ import {
 import { type FormEvent, type ReactNode, useState } from "react"
 import { Link } from "wouter"
 import { useUi } from "@/components/app-state"
+import { BudgetBar } from "@/components/BudgetBar"
+import { RecurringSuggestions } from "@/components/RecurringSuggestions"
 import {
   Button,
   Card,
@@ -54,6 +56,7 @@ import {
   useMe,
   useReceipts,
   useRecurring,
+  useRecurringSuggestions,
   useUpdateMe,
   useWallets,
 } from "@/lib/queries"
@@ -101,6 +104,7 @@ function Row({
 export function MorePage() {
   const me = useMe()
   const status = useInferenceStatus()
+  const suggestions = useRecurringSuggestions()
   const qc = useQueryClient()
   return (
     <div className="space-y-5">
@@ -118,7 +122,16 @@ export function MorePage() {
             detail={me.data?.displayCurrency}
           />
           <Row href="/more/budgets" icon={<PiggyBank />} label="Budgets" />
-          <Row href="/more/recurring" icon={<Repeat />} label="Recurring" />
+          <Row
+            href="/more/recurring"
+            icon={<Repeat />}
+            label="Recurring"
+            detail={
+              suggestions.data?.length
+                ? `${suggestions.data.length} suggested`
+                : undefined
+            }
+          />
           <Row
             href="/more/categories"
             icon={<FolderTree />}
@@ -268,19 +281,30 @@ export function BudgetsPage() {
   const toast = useToast()
   const [categoryId, setCategoryId] = useState("")
   const [amount, setAmount] = useState("")
+  const [rollover, setRollover] = useState(false)
   const expense = categoriesFor(categories.data, "expense")
-  const budgeted = new Set(budgets.data?.map((b) => b.categoryId))
+  const byCategory = new Map(budgets.data?.map((b) => [b.categoryId, b]))
+  const editing = byCategory.get(categoryId)
 
+  const pick = (id: string) => {
+    setCategoryId(id)
+    const b = byCategory.get(id)
+    if (b) {
+      setAmount(String(b.amount))
+      setRollover(b.rollover)
+    }
+  }
   const save = async (e: FormEvent) => {
     e.preventDefault()
     try {
       unwrap(
         await api.PUT("/api/budgets", {
-          body: { categoryId, amount: amount.replace(/,/g, "") },
+          body: { categoryId, amount: amount.replace(/,/g, ""), rollover },
         }),
       )
       setAmount("")
       setCategoryId("")
+      setRollover(false)
       void qc.invalidateQueries({ queryKey: ["budgets"] })
     } catch (err) {
       toast.show(errorMessage(err), { tone: "error" })
@@ -297,45 +321,26 @@ export function BudgetsPage() {
       <Card>
         {budgets.data?.length ? (
           <ul className="divide-y divide-line">
-            {budgets.data.map((b) => {
-              const pct = b.amount ? b.spent / b.amount : 0
-              return (
-                <li key={b.id} className="px-4 py-3">
-                  <div className="mb-1 flex items-center justify-between gap-2 text-sm">
-                    <span className="font-medium">
-                      {b.categoryIcon} {b.categoryName}
-                    </span>
-                    <span className="flex items-center gap-2">
-                      <span className={cx("num", pct > 1 && "text-neg")}>
-                        {money(b.spent, b.currency, { compact: true })} /{" "}
-                        {money(b.amount, b.currency, { compact: true })}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label="Remove budget"
-                        onClick={() => void remove(b.id)}
-                        className="text-faint hover:text-neg"
-                      >
-                        <Trash2 className="size-4" />
-                      </button>
-                    </span>
-                  </div>
-                  <div className="h-2 rounded-full bg-surface-2">
-                    <div
-                      className={cx(
-                        "h-full rounded-full",
-                        pct > 1
-                          ? "bg-neg"
-                          : pct > 0.85
-                            ? "bg-warn"
-                            : "bg-accent",
-                      )}
-                      style={{ width: `${Math.min(100, pct * 100)}%` }}
-                    />
-                  </div>
-                </li>
-              )
-            })}
+            {budgets.data.map((b) => (
+              <li key={b.id} className="flex items-start gap-2 px-4 py-3">
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 text-left"
+                  onClick={() => pick(b.categoryId)}
+                  aria-label={`Edit ${b.categoryName} budget`}
+                >
+                  <BudgetBar budget={b} thick />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Remove budget"
+                  onClick={() => void remove(b.id)}
+                  className="mt-0.5 p-1 text-faint hover:text-neg"
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              </li>
+            ))}
           </ul>
         ) : (
           <Empty title="No budgets">
@@ -345,18 +350,20 @@ export function BudgetsPage() {
       </Card>
       <Card className="p-4">
         <form onSubmit={save} className="space-y-3">
-          <h2 className="font-semibold">Set a monthly budget</h2>
+          <h2 className="font-semibold">
+            {editing ? `Edit ${editing.categoryName}` : "Set a monthly budget"}
+          </h2>
           <Select
             required
             value={categoryId}
-            onChange={(e) => setCategoryId(e.target.value)}
+            onChange={(e) => pick(e.target.value)}
             aria-label="Category"
           >
             <option value="">Category…</option>
             {expense.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.icon} {c.name}
-                {budgeted.has(c.id) ? " (update)" : ""}
+                {byCategory.has(c.id) ? " (update)" : ""}
               </option>
             ))}
           </Select>
@@ -365,9 +372,23 @@ export function BudgetsPage() {
             inputMode="decimal"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            placeholder={`Amount per month (${me.data?.displayCurrency ?? ""})`}
+            placeholder={`Amount per month (${editing?.currency ?? me.data?.displayCurrency ?? ""})`}
             className="num"
           />
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={rollover}
+              onChange={(e) => setRollover(e.target.checked)}
+              className="mt-0.5 size-4"
+            />
+            <span>
+              Roll over
+              <span className="block text-[12px] text-muted">
+                What's left carries into next month; overspending comes off it.
+              </span>
+            </span>
+          </label>
           <Button type="submit" variant="primary" className="w-full">
             Save budget
           </Button>
@@ -410,6 +431,7 @@ export function RecurringPage() {
   return (
     <div className="space-y-5">
       <Back title="Recurring" />
+      <RecurringSuggestions />
       <Card>
         {rules.data?.length ? (
           <ul className="divide-y divide-line">

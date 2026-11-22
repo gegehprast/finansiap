@@ -11,7 +11,9 @@ import {
   EXTRACTION_JSON_SCHEMA,
   type Extraction,
   ExtractionSchema,
+  fixImplausibleItems,
   fixThousandsSeparators,
+  implausibleItems,
   missingParts,
   totalsMismatch,
 } from "@/services/inference/extraction"
@@ -255,20 +257,29 @@ async function processJob(job: ReceiptJob): Promise<void> {
     // No total line in the photo: a total the model gave anyway is a guess.
     if (missingParts(candidate).includes("bottom")) candidate.total = null
     const mismatch = totalsMismatch(candidate)
-    if (mismatch && attempt === 0 && candidate.docType === "receipt") {
+    const implausible = implausibleItems(candidate)
+    const problems = [
+      ...(mismatch
+        ? [
+            `the line items add up to ${mismatch.expected} but you said the total is ${mismatch.got}`,
+          ]
+        : []),
+      ...implausible.map(
+        (i) =>
+          `the price ${i.total} for "${i.name}" can't be right; it is probably a product code or barcode. The price is the amount at the end of that item's line`,
+      ),
+    ]
+    if (problems.length && attempt === 0 && candidate.docType === "receipt") {
       extraction = candidate // keep as fallback
       messages.push({ role: "assistant", content: reply.value.content })
-      messages.push({
-        role: "user",
-        content: retryPrompt(
-          `the line items add up to ${mismatch.expected} but you said the total is ${mismatch.got}`,
-        ),
-      })
+      messages.push({ role: "user", content: retryPrompt(problems.join("; ")) })
       continue
     }
     extraction = candidate
     break
   }
+  // Still a code-like price after the retry: unit price × quantity if read.
+  if (extraction) fixImplausibleItems(extraction)
 
   const attempts = receipt.attempts + 1
   if (!extraction) {

@@ -1,4 +1,4 @@
-import { Maximize2, Sparkles, X } from "lucide-react"
+import { Maximize2, RotateCw, Sparkles, X } from "lucide-react"
 import {
   type PointerEvent,
   useEffect,
@@ -17,6 +17,7 @@ import {
 import {
   type CropRect,
   cropRequest,
+  rotateRect,
   subscribeCrop,
   suggestCrop,
   WHOLE,
@@ -114,6 +115,8 @@ function Cropper({
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [crop, setCrop] = useState<CropRect>(WHOLE)
+  /** Quarter turns clockwise; the crop is in the turned frame. */
+  const [turns, setTurns] = useState(0)
   const area = useRef<HTMLDivElement>(null)
   const [areaSize, setAreaSize] = useState({ w: 0, h: 0 })
   const drag = useRef<{
@@ -146,6 +149,7 @@ function Cropper({
     let stale = false
     setLoaded(null)
     setError(null)
+    setTurns(0)
     loadPreview(file).then(
       (l) => {
         url = l.url
@@ -173,12 +177,13 @@ function Cropper({
     return () => ro.disconnect()
   }, [])
 
-  // Image box: the photo fitted into the free area.
-  const fit = loaded
-    ? Math.min(areaSize.w / loaded.width, areaSize.h / loaded.height)
-    : 0
-  const boxW = loaded ? loaded.width * fit : 0
-  const boxH = loaded ? loaded.height * fit : 0
+  // Image box: the (turned) photo fitted into the free area.
+  const sideways = turns % 2 === 1
+  const turnedW = loaded ? (sideways ? loaded.height : loaded.width) : 0
+  const turnedH = loaded ? (sideways ? loaded.width : loaded.height) : 0
+  const fit = loaded ? Math.min(areaSize.w / turnedW, areaSize.h / turnedH) : 0
+  const boxW = turnedW * fit
+  const boxH = turnedH * fit
 
   const begin = (mode: Mode) => (e: PointerEvent<HTMLElement>) => {
     e.preventDefault()
@@ -212,7 +217,7 @@ function Cropper({
 
   const next = () => {
     const all = [...crops]
-    all[index] = error ? WHOLE : crop
+    all[index] = error ? WHOLE : { ...crop, rotate: turns * 90 }
     if (index + 1 < files.length) {
       setCrops(all)
       setIndex(index + 1)
@@ -224,6 +229,12 @@ function Cropper({
   const last = index + 1 >= files.length
   const pct = (v: number) => `${v * 100}%`
   const suggested = loaded?.suggested
+    ? rotateRect(loaded.suggested, turns)
+    : null
+  const rotate = () => {
+    setTurns((t) => (t + 1) % 4)
+    setCrop((c) => rotateRect(c, 1))
+  }
 
   return createPortal(
     <div
@@ -240,6 +251,15 @@ function Cropper({
             Drag the corners or edges
           </p>
         </div>
+        <button
+          type="button"
+          aria-label="Rotate 90°"
+          disabled={!loaded}
+          onClick={rotate}
+          className="flex size-11 items-center justify-center rounded-full bg-white/10 disabled:opacity-40"
+        >
+          <RotateCw className="size-5" />
+        </button>
         <button
           type="button"
           aria-label="Cancel"
@@ -267,7 +287,12 @@ function Cropper({
               src={loaded.url}
               alt="Scan to crop"
               draggable={false}
-              className="block size-full"
+              className="absolute top-1/2 left-1/2 block max-w-none"
+              style={{
+                width: loaded.width * fit,
+                height: loaded.height * fit,
+                transform: `translate(-50%, -50%) rotate(${turns * 90}deg)`,
+              }}
             />
             {/* Dim everything outside the crop. */}
             <div className="pointer-events-none absolute inset-0">
@@ -364,8 +389,9 @@ function Cropper({
           disabled={!loaded || isWhole(crop)}
           onClick={() => setCrop(WHOLE)}
         >
-          <Maximize2 className="size-4" /> Whole photo
+          <Maximize2 className="size-4" /> Whole
         </Button>
+
         {suggested ? (
           <Button
             size="sm"
@@ -378,7 +404,7 @@ function Cropper({
         ) : null}
         <Button
           variant="primary"
-          className="ml-auto w-auto px-6"
+          className="ml-auto w-auto px-5"
           disabled={!loaded && !error}
           onClick={next}
         >

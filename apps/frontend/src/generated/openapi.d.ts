@@ -676,6 +676,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recurring/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Payments that repeat but aren't a recurring rule yet */
+        get: operations["recurringSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recurring/suggestions/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop suggesting this pattern */
+        post: operations["dismissRecurringSuggestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recurring/{id}": {
         parameters: {
             query?: never;
@@ -997,6 +1031,7 @@ export interface components {
             categoryId: string;
             amount: string;
             currency?: string;
+            rollover?: boolean;
         };
         RecurringInput: {
             name: string;
@@ -1066,7 +1101,7 @@ export interface components {
              * @constant
              */
             status: "ok";
-            /** @example 2026-11-22T07:17:15.922Z */
+            /** @example 2026-11-22T17:10:11.496Z */
             timestamp: string;
             /** @example 123.456 */
             uptime: number;
@@ -1284,6 +1319,13 @@ export interface components {
             amount: number;
             currency: string;
             spent: number;
+            rollover: boolean;
+            carried: number;
+            available: number;
+            projected: number | null;
+            daysLeft: number | null;
+            /** @enum {string} */
+            status: "ok" | "warn" | "over";
         };
         Recurring: {
             id: string;
@@ -1299,6 +1341,23 @@ export interface components {
             requireReview: boolean;
             active: boolean;
             lastRunAt: string | null;
+        };
+        RecurringSuggestion: {
+            key: string;
+            name: string;
+            /** @enum {string} */
+            kind: "expense" | "income";
+            /** @enum {string} */
+            interval: "weekly" | "monthly" | "yearly";
+            amount: string;
+            assetCode: string;
+            accountId: string;
+            categoryId: string | null;
+            counterpartyId: string | null;
+            variable: boolean;
+            occurrences: number;
+            lastAt: string;
+            nextAt: string;
         };
         Receipt: {
             id: string;
@@ -4926,6 +4985,139 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Recurring"];
+                };
+            };
+            /** @description Bad Request - Invalid input or validation failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Validation failed",
+                     *       "code": "BAD_REQUEST",
+                     *       "details": [
+                     *         {
+                     *           "path": [
+                     *             "email"
+                     *           ],
+                     *           "message": "Invalid email format"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["BadRequestErrorResponse"];
+                };
+            };
+            /** @description Unauthorized - Authentication required or failed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Authentication required",
+                     *       "code": "UNAUTHORIZED"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["UnauthorizedErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error - Unexpected server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Internal server error",
+                     *       "code": "INTERNAL_ERROR",
+                     *       "details": "Stack trace or error details for debugging"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["InternalServerErrorResponse"];
+                };
+            };
+        };
+    };
+    recurringSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 200 response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecurringSuggestion"][];
+                };
+            };
+            /** @description Unauthorized - Authentication required or failed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Authentication required",
+                     *       "code": "UNAUTHORIZED"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["UnauthorizedErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error - Unexpected server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Internal server error",
+                     *       "code": "INTERNAL_ERROR",
+                     *       "details": "Stack trace or error details for debugging"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["InternalServerErrorResponse"];
+                };
+            };
+        };
+    };
+    dismissRecurringSuggestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    key: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 200 response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
                 };
             };
             /** @description Bad Request - Invalid input or validation failed */

@@ -694,6 +694,40 @@ describe("reports, budgets, recurring", () => {
     ).data
     expect(budgets[0].spent).toBe(25000)
     expect(budgets[0].amount).toBe(100000)
+    expect(budgets[0].rollover).toBe(false)
+    expect(budgets[0].available).toBe(100000)
+    expect(["ok", "warn"]).toContain(budgets[0].status)
+  })
+
+  test("rollover carries this month's leftover into next month", async () => {
+    await api(admin, "PUT", "/api/budgets", {
+      categoryId: foodId,
+      amount: "100000",
+      currency: "IDR",
+      rollover: true,
+    })
+    const next = (m: number) =>
+      encodeURIComponent(
+        new Date(now.getFullYear(), now.getMonth() + m, 1).toISOString(),
+      )
+    const b = (
+      await api(admin, "GET", `/api/budgets?from=${next(1)}&to=${next(2)}`)
+    ).data[0]
+    expect(b.rollover).toBe(true)
+    expect(b.carried).toBe(75000)
+    expect(b.available).toBe(175000)
+    expect(b.daysLeft).toBeNull()
+    // Editing the amount keeps rollover on.
+    await api(admin, "PUT", "/api/budgets", {
+      categoryId: foodId,
+      amount: "100000",
+      currency: "IDR",
+    })
+    const again = (
+      await api(admin, "GET", `/api/budgets?from=${from}&to=${to}`)
+    ).data[0]
+    expect(again.rollover).toBe(true)
+    expect(again.carried).toBe(0)
   })
 
   test("trend report", async () => {
@@ -731,6 +765,40 @@ describe("reports, budgets, recurring", () => {
     expect(items.length).toBe(3)
     const rules = (await api(admin, "GET", "/api/recurring")).data
     expect(new Date(rules[0].nextRunAt).getTime()).toBeGreaterThan(Date.now())
+  })
+
+  test("repeating payments are suggested as recurring, until dismissed", async () => {
+    for (const daysAgo of [61, 31, 1]) {
+      const r = await api(admin, "POST", "/api/transactions", {
+        kind: "expense",
+        accountId: bca.accounts[0].id,
+        amount: "55000",
+        counterparty: "Spotify",
+        occurredAt: new Date(Date.now() - daysAgo * 86_400_000).toISOString(),
+      })
+      expect(r.status).toBe(201)
+    }
+    const list = (await api(admin, "GET", "/api/recurring/suggestions")).data
+    const spotify = list.find((s: J) => s.name === "Spotify")
+    expect(spotify).toMatchObject({
+      kind: "expense",
+      interval: "monthly",
+      amount: "55000",
+      assetCode: "IDR",
+      variable: false,
+      occurrences: 3,
+    })
+    // Netflix already has a rule: not suggested.
+    expect(list.some((s: J) => s.name === "Netflix")).toBe(false)
+    // Suggestions follow wallet access: the member shares BCA, so sees it too.
+    const theirs = (await api(member, "GET", "/api/recurring/suggestions")).data
+    expect(theirs.some((s: J) => s.name === "Spotify")).toBe(true)
+
+    await api(admin, "POST", "/api/recurring/suggestions/dismiss", {
+      key: spotify.key,
+    })
+    const after = (await api(admin, "GET", "/api/recurring/suggestions")).data
+    expect(after.some((s: J) => s.name === "Spotify")).toBe(false)
   })
 
   test("CSV export has a row per leg", async () => {

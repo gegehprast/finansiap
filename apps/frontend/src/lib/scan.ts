@@ -62,20 +62,38 @@ export async function prepareImage(
 ): Promise<File> {
   const img = await loadImage(file)
   try {
-    return await drawRegion(img, {
-      x: crop.x * img.width,
-      y: crop.y * img.height,
-      w: Math.max(1, crop.w * img.width),
-      h: Math.max(1, crop.h * img.height),
+    const src = turned(img, crop.rotate ?? 0)
+    return await drawRegion(src, {
+      x: crop.x * src.width,
+      y: crop.y * src.height,
+      w: Math.max(1, crop.w * src.width),
+      h: Math.max(1, crop.h * src.height),
     })
   } finally {
     if ("close" in img) img.close()
   }
 }
 
+type Drawable = CanvasImageSource & { width: number; height: number }
+
+/** The image turned clockwise by a multiple of 90°. */
+function turned(img: Drawable, degrees: number): Drawable {
+  const d = ((Math.round(degrees / 90) % 4) + 4) % 4
+  if (d === 0) return img
+  const canvas = document.createElement("canvas")
+  canvas.width = d % 2 ? img.height : img.width
+  canvas.height = d % 2 ? img.width : img.height
+  const ctx = canvas.getContext("2d")
+  if (!ctx) throw new Error("Canvas not available")
+  ctx.translate(canvas.width / 2, canvas.height / 2)
+  ctx.rotate((d * Math.PI) / 2)
+  ctx.drawImage(img, -img.width / 2, -img.height / 2)
+  return canvas
+}
+
 /** Draw a region of the image, scaled to fit the size limits, as a JPEG. */
 async function drawRegion(
-  img: ImageBitmap | HTMLImageElement,
+  img: Drawable,
   r: { x: number; y: number; w: number; h: number },
 ): Promise<File> {
   const tall = r.h > r.w * 1.6

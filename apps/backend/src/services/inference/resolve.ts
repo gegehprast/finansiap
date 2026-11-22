@@ -28,6 +28,7 @@ import {
 import { balancesByAccount } from "@/services/wallets"
 import {
   type Extraction,
+  implausibleItems,
   missingParts,
   taxIncludedInItems,
   totalsMismatch,
@@ -620,6 +621,12 @@ async function resolveReceipt(
     flags.add("amount")
     warnings.push(
       `Items add up to ${mismatch.expected.toLocaleString()} but the total says ${mismatch.got.toLocaleString()}.`,
+    )
+  }
+  for (const bad of implausibleItems(x)) {
+    flags.add("amount")
+    warnings.push(
+      `"${bad.name}" reads as ${bad.total.toLocaleString()}, which looks like a product code, not a price. Check it.`,
     )
   }
   if (!merchant || (x.confidenceMerchant ?? 1) < LOW) flags.add("counterparty")

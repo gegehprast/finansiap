@@ -539,6 +539,66 @@ export function taxIncludedInItems(x: Extraction): boolean {
   )
 }
 
+export interface ImplausibleItem {
+  index: number
+  name: string
+  total: number
+  /** unit price × quantity when the model read both, else null. */
+  fix: number | null
+}
+
+/**
+ * Item prices that can't be right, usually a barcode / product code read as
+ * the price ("000010254011 38,800 1 38,800" → 10,254,011). An item is
+ * implausible when its total disagrees with unit price × quantity by a wide
+ * margin, is larger than the receipt's subtotal / total, or is a long number
+ * dwarfing every other item put together.
+ */
+export function implausibleItems(x: Extraction): ImplausibleItem[] {
+  if (x.docType !== "receipt") return []
+  const out: ImplausibleItem[] = []
+  const totals = x.items.map((i) => Math.abs(i.total ?? 0))
+  const sum = totals.reduce((a, b) => a + b, 0)
+  const ceiling = Math.max(Math.abs(x.subtotal ?? 0), Math.abs(x.total ?? 0))
+  for (const [index, item] of x.items.entries()) {
+    const t = Math.abs(item.total ?? 0)
+    if (t === 0) continue
+    const fromUnit =
+      item.unitPrice !== null && item.quantity !== null && item.unitPrice > 0
+        ? Math.round(item.unitPrice * item.quantity * 100) / 100
+        : null
+    const others = sum - t
+    // Only the barcode direction: a price far above unit price × quantity.
+    const offUnit = fromUnit !== null && fromUnit > 0 && t > fromUnit * 1.5
+    const overCeiling = ceiling > 0 && x.items.length > 1 && t > ceiling * 1.01
+    const codeLike =
+      Math.round(t).toString().length >= 7 && others > 0 && t > others * 20
+    if (offUnit || overCeiling || codeLike) {
+      out.push({
+        index,
+        name: item.name,
+        total: t,
+        fix: fromUnit !== null && fromUnit !== t ? fromUnit : null,
+      })
+    }
+  }
+  return out
+}
+
+/**
+ * After the retry: use unit price × quantity where the model read both.
+ * Returns the items still left implausible (the resolver warns about them).
+ */
+export function fixImplausibleItems(x: Extraction): ImplausibleItem[] {
+  const left: ImplausibleItem[] = []
+  for (const bad of implausibleItems(x)) {
+    const item = x.items[bad.index]
+    if (item && bad.fix !== null && bad.fix <= bad.total) item.total = bad.fix
+    else left.push(bad)
+  }
+  return left
+}
+
 export type ReceiptPart = "top" | "bottom"
 
 const squash = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "")

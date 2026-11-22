@@ -11,9 +11,12 @@ import { quickParse } from "@/services/quick-parse"
 import {
   createRecurring,
   deleteRecurring,
+  dismissRecurringSuggestion,
   listRecurring,
   RecurringInputSchema,
   RecurringSchema,
+  RecurringSuggestionSchema,
+  recurringSuggestions,
   toRecurringDto,
   updateRecurring,
 } from "@/services/recurring"
@@ -415,6 +418,40 @@ createRoute("GET", "/api/recurring")
     const list = await listRecurring(requireUserId(ctx))
     if (list.isErr()) return fail(res, list.error)
     return res.ok(list.value.map(toRecurringDto))
+  })
+
+createRoute("GET", "/api/recurring/suggestions")
+  .openapi({
+    operationId: "recurringSuggestions",
+    summary: "Payments that repeat but aren't a recurring rule yet",
+    tags: ["Recurring"],
+  })
+  .security()
+  .middlewares(authMiddleware())
+  .response(z.array(RecurringSuggestionSchema))
+  .handler(async ({ ctx, res }) => {
+    const list = await recurringSuggestions(requireUserId(ctx))
+    if (list.isErr()) return fail(res, list.error)
+    return res.ok(list.value)
+  })
+
+createRoute("POST", "/api/recurring/suggestions/dismiss")
+  .openapi({
+    operationId: "dismissRecurringSuggestion",
+    summary: "Stop suggesting this pattern",
+    tags: ["Recurring"],
+  })
+  .security()
+  .middlewares(authMiddleware())
+  .body(z.object({ key: z.string().min(1).max(300) }))
+  .response(Ok)
+  .handler(async ({ ctx, body, res }) => {
+    const result = await dismissRecurringSuggestion(
+      requireUserId(ctx),
+      body.key,
+    )
+    if (result.isErr()) return fail(res, result.error)
+    return res.ok({ ok: true })
   })
 
 createRoute("POST", "/api/recurring")

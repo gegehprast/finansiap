@@ -9,6 +9,16 @@ export interface CropRect {
   y: number
   w: number
   h: number
+  /** Clockwise degrees applied before cropping; x/y/w/h are in the turned image. */
+  rotate?: number
+}
+
+/** The same region after turning the image `turns` quarter turns clockwise. */
+export function rotateRect(r: CropRect, turns: number): CropRect {
+  let out = { x: r.x, y: r.y, w: r.w, h: r.h }
+  for (let i = 0; i < ((turns % 4) + 4) % 4; i++)
+    out = { x: 1 - out.y - out.h, y: out.x, w: out.h, h: out.w }
+  return out
 }
 
 export const WHOLE: CropRect = { x: 0, y: 0, w: 1, h: 1 }

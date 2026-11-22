@@ -163,6 +163,7 @@ export type NetWorthRange = NonNullable<
 >
 export type Budget = S["Budget"]
 export type Recurring = S["Recurring"]
+export type RecurringSuggestion = S["RecurringSuggestion"]
 export type Receipt = S["Receipt"]
 export type Draft = S["ReceiptDraft"]
 export type DraftTx = Draft["transactions"][number]

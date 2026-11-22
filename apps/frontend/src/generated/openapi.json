@@ -5084,6 +5084,170 @@
         }
       }
     },
+    "/api/recurring/suggestions": {
+      "get": {
+        "operationId": "recurringSuggestions",
+        "summary": "Payments that repeat but aren't a recurring rule yet",
+        "tags": [
+          "Recurring"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecurringSuggestion"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - Authentication required or failed",
+            "content": {
+              "application/json": {
+                "example": {
+                  "message": "Authentication required",
+                  "code": "UNAUTHORIZED"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error - Unexpected server error",
+            "content": {
+              "application/json": {
+                "example": {
+                  "message": "Internal server error",
+                  "code": "INTERNAL_ERROR",
+                  "details": "Stack trace or error details for debugging"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recurring/suggestions/dismiss": {
+      "post": {
+        "operationId": "dismissRecurringSuggestion",
+        "summary": "Stop suggesting this pattern",
+        "tags": [
+          "Recurring"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "key"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "200 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - Invalid input or validation failed",
+            "content": {
+              "application/json": {
+                "example": {
+                  "message": "Validation failed",
+                  "code": "BAD_REQUEST",
+                  "details": [
+                    {
+                      "path": [
+                        "email"
+                      ],
+                      "message": "Invalid email format"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - Authentication required or failed",
+            "content": {
+              "application/json": {
+                "example": {
+                  "message": "Authentication required",
+                  "code": "UNAUTHORIZED"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error - Unexpected server error",
+            "content": {
+              "application/json": {
+                "example": {
+                  "message": "Internal server error",
+                  "code": "INTERNAL_ERROR",
+                  "details": "Stack trace or error details for debugging"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/recurring/{id}": {
       "patch": {
         "operationId": "updateRecurring",
@@ -7396,6 +7560,9 @@
           "currency": {
             "type": "string",
             "maxLength": 20
+          },
+          "rollover": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -7790,7 +7957,7 @@
           },
           "timestamp": {
             "type": "string",
-            "example": "2026-11-22T07:17:15.922Z"
+            "example": "2026-11-22T17:10:11.496Z"
           },
           "uptime": {
             "type": "number",
@@ -9002,6 +9169,43 @@
           },
           "spent": {
             "type": "number"
+          },
+          "rollover": {
+            "type": "boolean"
+          },
+          "carried": {
+            "type": "number"
+          },
+          "available": {
+            "type": "number"
+          },
+          "projected": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "daysLeft": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "over"
+            ]
           }
         },
         "required": [
@@ -9011,7 +9215,13 @@
           "categoryIcon",
           "amount",
           "currency",
-          "spent"
+          "spent",
+          "rollover",
+          "carried",
+          "available",
+          "projected",
+          "daysLeft",
+          "status"
         ],
         "additionalProperties": false
       },
@@ -9084,6 +9294,89 @@
           "requireReview",
           "active",
           "lastRunAt"
+        ],
+        "additionalProperties": false
+      },
+      "RecurringSuggestion": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "expense",
+              "income"
+            ]
+          },
+          "interval": {
+            "type": "string",
+            "enum": [
+              "weekly",
+              "monthly",
+              "yearly"
+            ]
+          },
+          "amount": {
+            "type": "string"
+          },
+          "assetCode": {
+            "type": "string"
+          },
+          "accountId": {
+            "type": "string"
+          },
+          "categoryId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counterpartyId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "variable": {
+            "type": "boolean"
+          },
+          "occurrences": {
+            "type": "number"
+          },
+          "lastAt": {
+            "type": "string"
+          },
+          "nextAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "kind",
+          "interval",
+          "amount",
+          "assetCode",
+          "accountId",
+          "categoryId",
+          "counterpartyId",
+          "variable",
+          "occurrences",
+          "lastAt",
+          "nextAt"
         ],
         "additionalProperties": false
       },

@@ -30,6 +30,8 @@ export const budgets = pgTable(
     /** Decimal amount per month in `currency`. */
     amount: numeric("amount", { precision: 38, scale: 8 }).notNull(),
     currency: text("currency").notNull(),
+    /** Unspent money (or overspending) carries into the next month. */
+    rollover: boolean("rollover").notNull().default(false),
     ...timestamps(),
   },
   (t) => [uniqueIndex("budgets_user_category_idx").on(t.userId, t.categoryId)],
@@ -72,3 +74,22 @@ export const recurringRules = pgTable(
 )
 
 export type RecurringRule = typeof recurringRules.$inferSelect
+
+/**
+ * Recurring-pattern suggestions the user dismissed ("not a subscription").
+ * `key` identifies the pattern: kind + counterparty.
+ */
+export const recurringDismissals = pgTable(
+  "recurring_dismissals",
+  {
+    id: primaryId(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [uniqueIndex("recurring_dismissals_user_key_idx").on(t.userId, t.key)],
+)

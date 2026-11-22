@@ -1,17 +1,26 @@
 import { err, ok, type Result } from "@bunkit/result"
-import { and, asc, eq, lte } from "drizzle-orm"
+import { toDecimalString } from "@finansiap/shared"
+import { and, asc, eq, gte, inArray, isNull, lte } from "drizzle-orm"
 import { z } from "zod"
 import { type AppError, NotFoundError } from "@/core/errors"
 import { logger } from "@/core/logger"
 import { REDIS_KEYS, redis } from "@/core/redis"
 import { getDatabase } from "@/db/client"
 import {
+  accounts,
+  assets,
+  counterparties,
+  postings,
   RECURRING_INTERVALS,
   type RecurringInterval,
   type RecurringRule,
+  recurringDismissals,
   recurringRules,
+  transactions,
 } from "@/db/schemas"
 import { dbTry } from "@/db/try"
+import { accessibleWalletIds } from "@/services/access"
+import { normalizeName } from "@/services/counterparties"
 import { notifyWalletMembers, publishToUser } from "@/services/events"
 import {
   createTransactionInTx,
@@ -296,4 +305,271 @@ export function startScheduler(): void {
 export function stopScheduler(): void {
   if (timer) clearInterval(timer)
   timer = null
+}
+
+// ---------------------------------------------------------------------------
+// Detection: repeating payments that aren't a rule yet
+// ---------------------------------------------------------------------------
+
+export interface PatternTx {
+  occurredAt: Date
+  kind: "expense" | "income"
+  /** kind + counterparty: transactions with the same key are one candidate. */
+  key: string
+  name: string
+  counterpartyId: string | null
+  categoryId: string | null
+  accountId: string
+  assetCode: string
+  decimals: number
+  /** Absolute atomic amount. */
+  amount: bigint
+  recurringRuleId: string | null
+}
+
+export const RecurringSuggestionSchema = z
+  .object({
+    key: z.string(),
+    name: z.string(),
+    kind: z.enum(["expense", "income"]),
+    interval: z.enum(["weekly", "monthly", "yearly"]),
+    /** Typical amount (median), as a decimal string in assetCode. */
+    amount: z.string(),
+    assetCode: z.string(),
+    accountId: z.string(),
+    categoryId: z.string().nullable(),
+    counterpartyId: z.string().nullable(),
+    /** The amount changes between payments (bills): confirm each one. */
+    variable: z.boolean(),
+    occurrences: z.number(),
+    lastAt: z.string(),
+    nextAt: z.string(),
+  })
+  .meta({ id: "RecurringSuggestion" })
+
+export type RecurringSuggestion = z.infer<typeof RecurringSuggestionSchema>
+
+const DAY = 86_400_000
+const SHAPES = [
+  // interval, median gap range, range each gap must fall in, min payments
+  { interval: "weekly", median: [5, 9], each: [4, 10], min: 4, days: 7 },
+  { interval: "monthly", median: [25, 36], each: [20, 41], min: 3, days: 30.4 },
+  {
+    interval: "yearly",
+    median: [345, 385],
+    each: [330, 400],
+    min: 2,
+    days: 365,
+  },
+] as const
+
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b)
+  const m = Math.floor(s.length / 2)
+  return s.length % 2 ? (s[m] ?? 0) : ((s[m - 1] ?? 0) + (s[m] ?? 0)) / 2
+}
+
+const mostCommon = <T>(xs: T[]): T | undefined => {
+  const counts = new Map<T, number>()
+  for (const x of xs) counts.set(x, (counts.get(x) ?? 0) + 1)
+  let best: T | undefined
+  let n = 0
+  for (const [x, c] of counts) if (c > n) [best, n] = [x, c]
+  return best
+}
+
+/**
+ * Find payments that repeat on a steady schedule with a steady amount:
+ * same counterparty and kind, ≥3 monthly (≥4 weekly, ≥2 yearly) payments,
+ * gaps and amounts that mostly agree, and still going (the last one isn't
+ * long overdue). Groups already made by a rule are skipped.
+ */
+export function detectRecurring(
+  txs: PatternTx[],
+  now = new Date(),
+): RecurringSuggestion[] {
+  const groups = new Map<string, PatternTx[]>()
+  for (const t of txs) {
+    const g = groups.get(t.key)
+    if (g) g.push(t)
+    else groups.set(t.key, [t])
+  }
+  const out: RecurringSuggestion[] = []
+  for (const [key, all] of groups) {
+    if (all.some((t) => t.recurringRuleId)) continue
+    const sorted = [...all].sort(
+      (a, b) => a.occurredAt.getTime() - b.occurredAt.getTime(),
+    )
+    // One payment per day at most (split bills, corrections).
+    const daily = sorted.filter(
+      (t, i) =>
+        i === 0 ||
+        t.occurredAt.getTime() - (sorted[i - 1]?.occurredAt.getTime() ?? 0) >
+          DAY / 2,
+    )
+    const recent = daily.slice(-8)
+    const gaps = recent
+      .slice(1)
+      .map(
+        (t, i) =>
+          (t.occurredAt.getTime() - (recent[i]?.occurredAt.getTime() ?? 0)) /
+          DAY,
+      )
+    if (gaps.length === 0) continue
+    const mid = median(gaps)
+    const shape = SHAPES.find(
+      (s) => mid >= s.median[0] && mid <= s.median[1] && recent.length >= s.min,
+    )
+    if (!shape) continue
+    const steady = gaps.filter((g) => g >= shape.each[0] && g <= shape.each[1])
+    if (steady.length < Math.ceil(gaps.length * 0.75)) continue
+
+    const amounts = recent.map((t) => Number(t.amount))
+    const typical = median(amounts)
+    if (typical <= 0) continue
+    const close = amounts.filter((a) => Math.abs(a - typical) <= typical * 0.2)
+    if (close.length < Math.ceil(amounts.length * 0.75)) continue
+
+    const last = recent.at(-1)
+    if (!last) continue
+    // Stopped: no payment for well over one interval.
+    if ((now.getTime() - last.occurredAt.getTime()) / DAY > shape.days * 1.6)
+      continue
+
+    let next = advance(last.occurredAt, shape.interval, 1)
+    while (next < now) next = advance(next, shape.interval, 1)
+    const typicalTx =
+      recent.find((t) => Number(t.amount) === typical) ??
+      [...recent].sort(
+        (a, b) =>
+          Math.abs(Number(a.amount) - typical) -
+          Math.abs(Number(b.amount) - typical),
+      )[0] ??
+      last
+    out.push({
+      key,
+      name: last.name,
+      kind: last.kind,
+      interval: shape.interval,
+      amount: toDecimalString(typicalTx.amount, typicalTx.decimals),
+      assetCode: typicalTx.assetCode,
+      accountId: mostCommon(recent.map((t) => t.accountId)) ?? last.accountId,
+      categoryId: mostCommon(recent.map((t) => t.categoryId)) ?? null,
+      counterpartyId: last.counterpartyId,
+      variable: amounts.some((a) => Math.abs(a - typical) > typical * 0.03),
+      occurrences: daily.length,
+      lastAt: last.occurredAt.toISOString(),
+      nextAt: next.toISOString(),
+    })
+  }
+  return out.sort((a, b) => a.nextAt.localeCompare(b.nextAt))
+}
+
+/** Suggestions for the user: detected, minus existing rules and dismissals. */
+export async function recurringSuggestions(
+  userId: string,
+): Promise<Result<RecurringSuggestion[], AppError>> {
+  return dbTry(async (db) => {
+    const walletIds = await accessibleWalletIds(db, userId)
+    if (walletIds.length === 0) return []
+    const since = new Date(Date.now() - 400 * DAY)
+    const rows = await db
+      .select({
+        id: transactions.id,
+        occurredAt: transactions.occurredAt,
+        kind: transactions.kind,
+        counterpartyId: transactions.counterpartyId,
+        label: transactions.counterpartyLabel,
+        merchant: counterparties.name,
+        categoryId: transactions.categoryId,
+        recurringRuleId: transactions.recurringRuleId,
+        accountId: postings.accountId,
+        amount: postings.amount,
+        assetCode: assets.code,
+        decimals: assets.decimals,
+      })
+      .from(transactions)
+      .innerJoin(postings, eq(postings.transactionId, transactions.id))
+      .innerJoin(accounts, eq(accounts.id, postings.accountId))
+      .innerJoin(assets, eq(assets.id, accounts.assetId))
+      .leftJoin(
+        counterparties,
+        eq(counterparties.id, transactions.counterpartyId),
+      )
+      .where(
+        and(
+          inArray(accounts.walletId, walletIds),
+          isNull(transactions.deletedAt),
+          inArray(transactions.kind, ["expense", "income"]),
+          eq(postings.isFee, false),
+          gte(transactions.occurredAt, since),
+        ),
+      )
+    // Simple one-account payments only.
+    const legs = new Map<string, number>()
+    for (const r of rows) legs.set(r.id, (legs.get(r.id) ?? 0) + 1)
+    const txs: PatternTx[] = []
+    for (const r of rows) {
+      if (legs.get(r.id) !== 1) continue
+      if (r.kind !== "expense" && r.kind !== "income") continue
+      const name = r.merchant ?? r.label
+      if (!name) continue
+      const who = r.counterpartyId ?? `name:${normalizeName(name) || name}`
+      txs.push({
+        occurredAt: r.occurredAt,
+        kind: r.kind,
+        key: `${r.kind}:${who}`,
+        name,
+        counterpartyId: r.counterpartyId,
+        categoryId: r.categoryId,
+        accountId: r.accountId,
+        assetCode: r.assetCode,
+        decimals: r.decimals,
+        amount: BigInt(r.amount) < 0n ? -BigInt(r.amount) : BigInt(r.amount),
+        recurringRuleId: r.recurringRuleId,
+      })
+    }
+    const [rules, dismissed] = await Promise.all([
+      db
+        .select({ template: recurringRules.template })
+        .from(recurringRules)
+        .where(eq(recurringRules.userId, userId)),
+      db
+        .select({ key: recurringDismissals.key })
+        .from(recurringDismissals)
+        .where(eq(recurringDismissals.userId, userId)),
+    ])
+    const ruleWho = new Set<string>()
+    for (const r of rules) {
+      const t = r.template as {
+        counterparty?: unknown
+        counterpartyId?: unknown
+      }
+      if (typeof t.counterpartyId === "string") ruleWho.add(t.counterpartyId)
+      if (typeof t.counterparty === "string")
+        ruleWho.add(normalizeName(t.counterparty))
+    }
+    const skip = new Set(dismissed.map((d) => d.key))
+    return detectRecurring(txs).filter(
+      (s) =>
+        !skip.has(s.key) &&
+        !(s.counterpartyId && ruleWho.has(s.counterpartyId)) &&
+        !ruleWho.has(normalizeName(s.name)),
+    )
+  }, "Failed to find recurring payments")
+}
+
+export async function dismissRecurringSuggestion(
+  userId: string,
+  key: string,
+): Promise<Result<void, AppError>> {
+  const result = await dbTry(async (db) => {
+    await db
+      .insert(recurringDismissals)
+      .values({ userId, key })
+      .onConflictDoNothing()
+  }, "Failed to dismiss")
+  if (result.isOk())
+    publishToUser(userId, { type: "changed", scopes: ["recurring"] })
+  return result
 }

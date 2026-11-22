@@ -5,13 +5,16 @@ import {
   classifyCharge,
   dropOverlapRepeats,
   ExtractionSchema,
+  fixImplausibleItems,
   fixThousandsSeparators,
+  implausibleItems,
   missingParts,
   taxIncludedInItems,
   totalsMismatch,
 } from "@/services/inference/extraction"
 import { contextSize } from "@/services/inference/ollama"
-import { advance } from "@/services/recurring"
+import { advance, detectRecurring, type PatternTx } from "@/services/recurring"
+import { budgetPace, monthsBefore } from "@/services/reports"
 
 function extraction(partial: Record<string, unknown>) {
   return ExtractionSchema.parse({ docType: "receipt", ...partial })
@@ -349,5 +352,168 @@ describe("contextSize", () => {
     expect(contextSize(4, 0)).toBe(14336)
     expect(contextSize(6, 20000)).toBe(24576)
     expect(contextSize(6, 60000)).toBe(32768)
+  })
+})
+
+describe("implausibleItems (barcode read as a price)", () => {
+  const items = [
+    { name: "ANGGUR SHINE MU", quantity: 1, unitPrice: 38800, total: 38800 },
+    { name: "HEAVENLY BLUSH", quantity: 1, unitPrice: 28000, total: 28000 },
+    { name: "SR KRIM MOCCA", quantity: 3, unitPrice: 5500, total: 16500 },
+  ]
+  test("clean receipt passes", () => {
+    expect(implausibleItems(extraction({ items, subtotal: 83300 }))).toEqual([])
+  })
+  test("code read as the price is caught and fixed from unit × qty", () => {
+    const bad = items.map((i, n) => (n === 0 ? { ...i, total: 10254011 } : i))
+    const x = extraction({ items: bad })
+    expect(implausibleItems(x).map((i) => i.name)).toEqual(["ANGGUR SHINE MU"])
+    expect(fixImplausibleItems(x)).toEqual([])
+    expect(x.items[0]?.total).toBe(38800)
+  })
+  test("without a unit price it stays flagged", () => {
+    const bad = items.map((i, n) =>
+      n === 1 ? { ...i, unitPrice: null, total: 4517221 } : i,
+    )
+    const x = extraction({ items: bad, subtotal: 83300 })
+    expect(fixImplausibleItems(x).map((i) => i.name)).toEqual([
+      "HEAVENLY BLUSH",
+    ])
+  })
+  test("fuel: fractional quantity is fine; a wrong quantity is not a code", () => {
+    const fuel = [
+      { name: "PERTALITE", quantity: 28.43, unitPrice: 10000, total: 284300 },
+    ]
+    expect(implausibleItems(extraction({ items: fuel }))).toEqual([])
+    const qty = [
+      { name: "SR KRIM", quantity: 30, unitPrice: 5500, total: 16500 },
+    ]
+    expect(implausibleItems(extraction({ items: qty }))).toEqual([])
+  })
+})
+
+describe("budgets", () => {
+  // Jakarta (UTC+7): Nov 1 local midnight.
+  const from = new Date("2026-10-31T17:00:00.000Z")
+  test("monthsBefore keeps the local offset", () => {
+    expect(monthsBefore(from, 0).toISOString()).toBe(from.toISOString())
+    expect(monthsBefore(from, 1).toISOString()).toBe("2026-09-30T17:00:00.000Z")
+    expect(monthsBefore(from, 10).toISOString()).toBe(
+      "2025-12-31T17:00:00.000Z",
+    )
+    const ny = new Date("2026-03-01T05:00:00.000Z") // UTC-5
+    expect(monthsBefore(ny, 2).toISOString()).toBe("2026-01-01T05:00:00.000Z")
+  })
+  test("pace: over, on track to go over, fine", () => {
+    const to = new Date("2026-11-30T17:00:00.000Z")
+    const mid = new Date("2026-11-15T17:00:00.000Z")
+    expect(
+      budgetPace({ spent: 120, available: 100 }, from, to, mid).status,
+    ).toBe("over")
+    const fast = budgetPace({ spent: 70, available: 100 }, from, to, mid)
+    expect(fast.status).toBe("warn")
+    expect(Math.round(fast.projected ?? 0)).toBe(140)
+    expect(fast.daysLeft).toBe(15)
+    expect(
+      budgetPace({ spent: 30, available: 100 }, from, to, mid).status,
+    ).toBe("ok")
+    // Early in the month nothing is extrapolated; past months have no pace.
+    const early = new Date("2026-11-02T17:00:00.000Z")
+    expect(
+      budgetPace({ spent: 30, available: 100 }, from, to, early).projected,
+    ).toBeNull()
+    const later = new Date("2026-12-10T00:00:00.000Z")
+    expect(
+      budgetPace({ spent: 30, available: 100 }, from, to, later).daysLeft,
+    ).toBeNull()
+  })
+})
+
+describe("detectRecurring", () => {
+  const now = new Date("2026-11-20T00:00:00.000Z")
+  const tx = (
+    key: string,
+    iso: string,
+    amount: number,
+    extra: Partial<PatternTx> = {},
+  ): PatternTx => ({
+    occurredAt: new Date(iso),
+    kind: "expense",
+    key,
+    name: key,
+    counterpartyId: null,
+    categoryId: "cat",
+    accountId: "acct",
+    assetCode: "IDR",
+    decimals: 0,
+    amount: BigInt(amount),
+    recurringRuleId: null,
+    ...extra,
+  })
+  test("monthly subscription with a steady amount", () => {
+    const s = detectRecurring(
+      [
+        "2026-07-05",
+        "2026-08-05",
+        "2026-09-06",
+        "2026-10-05",
+        "2026-11-05",
+      ].map((d) => tx("Netflix", `${d}T10:00:00Z`, 186000)),
+      now,
+    )
+    expect(s).toHaveLength(1)
+    expect(s[0]).toMatchObject({
+      name: "Netflix",
+      interval: "monthly",
+      amount: "186000",
+      variable: false,
+      occurrences: 5,
+    })
+    expect(s[0]?.nextAt.slice(0, 10)).toBe("2026-12-05")
+  })
+  test("bill with a varying amount is marked variable", () => {
+    const s = detectRecurring(
+      [
+        ["2026-08-20", 410000],
+        ["2026-09-21", 395000],
+        ["2026-10-20", 450000],
+        ["2026-11-19", 420000],
+      ].map(([d, a]) => tx("PLN", `${d}T10:00:00Z`, a as number)),
+      now,
+    )
+    expect(s[0]).toMatchObject({ interval: "monthly", variable: true })
+  })
+  test("weekly", () => {
+    const s = detectRecurring(
+      ["2026-10-23", "2026-10-30", "2026-11-06", "2026-11-13"].map((d) =>
+        tx("Laundry", `${d}T10:00:00Z`, 50000),
+      ),
+      now,
+    )
+    expect(s[0]?.interval).toBe("weekly")
+  })
+  test("not recurring: random shop visits, stopped, too few, already a rule", () => {
+    const shop = [
+      "2026-10-01",
+      "2026-10-03",
+      "2026-10-17",
+      "2026-11-02",
+      "2026-11-04",
+    ].map((d, i) => tx("Indomaret", `${d}T10:00:00Z`, 20000 + i * 17000))
+    const stopped = [
+      "2026-03-05",
+      "2026-04-05",
+      "2026-05-05",
+      "2026-06-05",
+    ].map((d) => tx("Gym", `${d}T10:00:00Z`, 300000))
+    const few = ["2026-10-05", "2026-11-05"].map((d) =>
+      tx("Spotify", `${d}T10:00:00Z`, 55000),
+    )
+    const ruled = ["2026-09-01", "2026-10-01", "2026-11-01"].map((d) =>
+      tx("Rent", `${d}T10:00:00Z`, 3000000, { recurringRuleId: "r1" }),
+    )
+    expect(
+      detectRecurring([...shop, ...stopped, ...few, ...ruled], now),
+    ).toEqual([])
   })
 })

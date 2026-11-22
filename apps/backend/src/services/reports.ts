@@ -765,6 +765,7 @@ export const BudgetInputSchema = z
       .trim()
       .regex(/^\d+(\.\d+)?$/),
     currency: z.string().trim().max(20).optional(),
+    rollover: z.boolean().optional(),
   })
   .meta({ id: "BudgetInput" })
 
@@ -774,11 +775,66 @@ export const BudgetSchema = z
     categoryId: z.string(),
     categoryName: z.string(),
     categoryIcon: z.string().nullable(),
+    /** The monthly amount. */
     amount: z.number(),
     currency: z.string(),
     spent: z.number(),
+    rollover: z.boolean(),
+    /** Left over (+) or overspent (−) from earlier months, with rollover. */
+    carried: z.number(),
+    /** What this month may spend: amount + carried. */
+    available: z.number(),
+    /** Spending by the end of the period at the current pace (current period only). */
+    projected: z.number().nullable(),
+    /** Days left in the current period, null for past / future periods. */
+    daysLeft: z.number().nullable(),
+    status: z.enum(["ok", "warn", "over"]),
   })
   .meta({ id: "Budget" })
+
+/** Months of history a rollover budget carries from, at most. */
+const MAX_CARRY_MONTHS = 12
+const DAY_MS = 86_400_000
+
+/**
+ * Start of the month `k` months before `from`, where `from` is local midnight
+ * on the 1st as the client sent it. Keeps that UTC offset (DST is ignored).
+ */
+export function monthsBefore(from: Date, k: number): Date {
+  const local = Math.round(from.getTime() / DAY_MS) * DAY_MS
+  const offset = local - from.getTime()
+  const d = new Date(local)
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - k, 1) - offset)
+}
+
+/** Pace and status of one budget in a period. */
+export function budgetPace(
+  b: { spent: number; available: number },
+  from: Date,
+  to: Date,
+  now = new Date(),
+): Pick<z.infer<typeof BudgetSchema>, "projected" | "daysLeft" | "status"> {
+  const current = now >= from && now < to
+  const elapsed =
+    (now.getTime() - from.getTime()) / (to.getTime() - from.getTime())
+  // Too early in the month to extrapolate one purchase into a trend.
+  const projected = current && elapsed >= 0.2 ? b.spent / elapsed : null
+  const status =
+    b.spent > b.available
+      ? "over"
+      : b.available > 0 &&
+          (b.spent >= b.available * 0.85 ||
+            (projected !== null && projected > b.available * 1.05))
+        ? "warn"
+        : "ok"
+  return {
+    projected,
+    daysLeft: current
+      ? Math.max(1, Math.ceil((to.getTime() - now.getTime()) / DAY_MS))
+      : null,
+    status,
+  }
+}
 
 export async function listBudgets(
   userId: string,
@@ -786,6 +842,8 @@ export async function listBudgets(
 ): Promise<Result<Array<z.infer<typeof BudgetSchema>>, AppError>> {
   const prices = await latestPrices()
   if (prices.isErr()) return err(prices.error)
+  const from = new Date(query.from)
+  const to = new Date(query.to)
   return dbTry(async (db) => {
     const rows = await db
       .select({ budget: budgets, name: categories.name, icon: categories.icon })
@@ -794,40 +852,73 @@ export async function listBudgets(
       .where(eq(budgets.userId, userId))
     if (rows.length === 0) return []
     const walletIds = await accessibleWalletIds(db, userId)
-    const totalsByCurrency = new Map<string, Map<string | null, number>>()
+    const rates = new Map<string, number | null>()
+    /** Expense per category in [a, b), cached per currency and range. */
+    const cache = new Map<string, Map<string | null, number>>()
+    const spending = async (code: string, a: Date, b: Date) => {
+      const key = `${code}|${a.toISOString()}|${b.toISOString()}`
+      const hit = cache.get(key)
+      if (hit) return hit
+      if (!rates.has(code))
+        rates.set(code, await displayRate(db, code, prices.value))
+      const totals = new Map<string | null, number>()
+      for (const p of await periodTotals(
+        db,
+        walletIds,
+        a,
+        b,
+        code,
+        rates.get(code) ?? null,
+      )) {
+        if (p.kind === "expense" && !p.isFee) {
+          totals.set(p.categoryId, (totals.get(p.categoryId) ?? 0) - p.total)
+        }
+      }
+      cache.set(key, totals)
+      return totals
+    }
+
     const out: Array<z.infer<typeof BudgetSchema>> = []
     for (const r of rows) {
       const code = r.budget.currency
-      let totals = totalsByCurrency.get(code)
-      if (!totals) {
-        const rate = await displayRate(db, code, prices.value)
-        const period = await periodTotals(
-          db,
-          walletIds,
-          new Date(query.from),
-          new Date(query.to),
-          code,
-          rate,
+      const amount = Number(r.budget.amount)
+      const spent =
+        (await spending(code, from, to)).get(r.budget.categoryId) ?? 0
+      let carried = 0
+      if (r.budget.rollover) {
+        // Whole months before this one since the budget was created.
+        let months = 0
+        while (
+          months < MAX_CARRY_MONTHS &&
+          monthsBefore(from, months) > r.budget.createdAt
         )
-        totals = new Map()
-        for (const p of period) {
-          if (p.kind === "expense" && !p.isFee) {
-            totals.set(p.categoryId, (totals.get(p.categoryId) ?? 0) - p.total)
-          }
+          months++
+        if (months > 0) {
+          const before =
+            (await spending(code, monthsBefore(from, months), from)).get(
+              r.budget.categoryId,
+            ) ?? 0
+          carried = amount * months - before
         }
-        totalsByCurrency.set(code, totals)
       }
+      const available = amount + carried
       out.push({
         id: r.budget.id,
         categoryId: r.budget.categoryId,
         categoryName: r.name,
         categoryIcon: r.icon,
-        amount: Number(r.budget.amount),
+        amount,
         currency: code,
-        spent: totals.get(r.budget.categoryId) ?? 0,
+        spent,
+        rollover: r.budget.rollover,
+        carried,
+        available,
+        ...budgetPace({ spent, available }, from, to),
       })
     }
-    return out.sort((a, b) => b.spent / b.amount - a.spent / a.amount)
+    const used = (b: (typeof out)[number]) =>
+      b.available > 0 ? b.spent / b.available : b.spent > 0 ? 99 : 0
+    return out.sort((a, b) => used(b) - used(a))
   }, "Failed to list budgets")
 }
 
@@ -855,10 +946,16 @@ export async function upsertBudget(
         categoryId: input.categoryId,
         amount: input.amount,
         currency,
+        rollover: input.rollover ?? false,
       })
       .onConflictDoUpdate({
         target: [budgets.userId, budgets.categoryId],
-        set: { amount: input.amount, currency, updatedAt: new Date() },
+        set: {
+          amount: input.amount,
+          currency,
+          ...(input.rollover === undefined ? {} : { rollover: input.rollover }),
+          updatedAt: new Date(),
+        },
       })
   }, "Failed to save budget")
   if (result.isOk())
