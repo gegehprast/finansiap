@@ -16,18 +16,6 @@ const MAX_PIXELS = 1_600_000
 const MAX_PDF_PAGES = 4
 /** Pages per scan (the server's limit). */
 export const MAX_SCAN_PAGES = 6
-/**
- * Strips only help when shrinking the whole image to the size limits would
- * make it too narrow to read. A normal phone screenshot (20:9, ~850 px wide
- * once shrunk) stays one image; a long scrolling screenshot or a receipt
- * photographed small gets strips.
- */
-const STRIP_MIN_ASPECT = 2.2
-const MIN_READABLE_WIDTH = 800
-/** Strip width: enough for receipt text, small enough to fit 1.6 MP strips. */
-const STRIP_WIDTH = 1200
-const MAX_STRIPS = 4
-
 async function loadImage(file: Blob): Promise<ImageBitmap | HTMLImageElement> {
   if ("createImageBitmap" in window) {
     try {
@@ -61,132 +49,14 @@ function canvasToJpeg(
 }
 
 /**
- * Find a receipt (bright paper) in a photo and return its bounds, or null
- * when there's no clear paper on a darker background (screenshots, documents
- * that fill the frame). Works on a small grayscale copy, so it's cheap.
+ * Prepare a photo for reading: the whole frame as the user took it, only
+ * scaled down to the size limits. No cropping or splitting: for a long
+ * receipt the user takes several photos and adds them as parts.
  */
-function paperBounds(
-  img: ImageBitmap | HTMLImageElement,
-): { x: number; y: number; w: number; h: number } | null {
-  const W = 160
-  const H = Math.max(1, Math.round((img.height / img.width) * W))
-  const c = document.createElement("canvas")
-  c.width = W
-  c.height = H
-  const ctx = c.getContext("2d", { willReadFrequently: true })
-  if (!ctx) return null
-  ctx.drawImage(img, 0, 0, W, H)
-  const px = ctx.getImageData(0, 0, W, H).data
-  const bright = (x: number, y: number) => {
-    const o = (y * W + x) * 4
-    return (
-      0.299 * (px[o] ?? 0) +
-        0.587 * (px[o + 1] ?? 0) +
-        0.114 * (px[o + 2] ?? 0) >
-      165
-    )
-  }
-  /** Longest run of indices whose bright share is above `min`. */
-  const run = (shares: number[], min: number) => {
-    let best = { from: 0, to: -1 }
-    let start = -1
-    shares.forEach((v, i) => {
-      if (v >= min) {
-        if (start < 0) start = i
-        if (i - start > best.to - best.from) best = { from: start, to: i }
-      } else start = -1
-    })
-    return best
-  }
-  const cols = Array.from({ length: W }, (_, x) => {
-    let n = 0
-    for (let y = 0; y < H; y++) if (bright(x, y)) n++
-    return n / H
-  })
-  const cx = run(cols, 0.45)
-  const rows = Array.from({ length: H }, (_, y) => {
-    let n = 0
-    for (let x = cx.from; x <= cx.to; x++) if (bright(x, y)) n++
-    return n / Math.max(1, cx.to - cx.from + 1)
-  })
-  const cy = run(rows, 0.5)
-  const fw = (cx.to - cx.from + 1) / W
-  const fh = (cy.to - cy.from + 1) / H
-  // Only crop when the paper is clearly a part of the frame.
-  if (fw < 0.2 || fh < 0.3 || (fw > 0.85 && fh > 0.85)) return null
-  const sx = img.width / W
-  const sy = img.height / H
-  const mx = 0.03 * img.width
-  const my = 0.02 * img.height
-  const x = Math.max(0, cx.from * sx - mx)
-  const y = Math.max(0, cy.from * sy - my)
-  return {
-    x,
-    y,
-    w: Math.min(img.width - x, (cx.to + 1) * sx + mx - x),
-    h: Math.min(img.height - y, (cy.to + 1) * sy + my - y),
-  }
-}
-
-/**
- * Prepare a photo for reading. A receipt photographed on a table is cropped
- * to the paper; anything much taller than wide (long receipts, long
- * screenshots) is cut into overlapping strips so the text stays sharp
- * instead of shrinking the whole image to ~1.6 MP. Returns 1..maxStrips files.
- */
-export async function prepareImage(
-  file: Blob,
-  maxStrips = MAX_STRIPS,
-): Promise<File[]> {
+export async function prepareImage(file: Blob): Promise<File> {
   const img = await loadImage(file)
   try {
-    const crop = paperBounds(img) ?? {
-      x: 0,
-      y: 0,
-      w: img.width,
-      h: img.height,
-    }
-    const fitScale = Math.min(
-      1,
-      MAX_TALL_EDGE / crop.h,
-      Math.sqrt(MAX_PIXELS / (crop.w * crop.h)),
-    )
-    const fittedWidth = crop.w * fitScale
-    if (
-      crop.h / crop.w <= STRIP_MIN_ASPECT ||
-      fittedWidth >= Math.min(MIN_READABLE_WIDTH, crop.w) ||
-      maxStrips < 2
-    )
-      return [await drawRegion(img, crop)]
-
-    let width = Math.min(crop.w, STRIP_WIDTH)
-    for (;;) {
-      const scale = width / crop.w
-      const stripH = Math.floor(MAX_PIXELS / width)
-      const overlap = Math.round(stripH * 0.08)
-      const total = crop.h * scale
-      const n = Math.max(1, Math.ceil((total - overlap) / (stripH - overlap)))
-      if (n <= maxStrips || width < 500) {
-        const out: File[] = []
-        for (let i = 0; i < n; i++) {
-          const top = Math.min(
-            i * (stripH - overlap),
-            Math.max(0, total - stripH),
-          )
-          const h = Math.min(stripH, total - top)
-          out.push(
-            await drawRegion(img, {
-              x: crop.x,
-              y: crop.y + top / scale,
-              w: crop.w,
-              h: h / scale,
-            }),
-          )
-        }
-        return out
-      }
-      width = Math.round(width * 0.85)
-    }
+    return await drawRegion(img, { x: 0, y: 0, w: img.width, h: img.height })
   } finally {
     if ("close" in img) img.close()
   }
@@ -280,11 +150,6 @@ export async function uploadScan(input: ScanInput): Promise<Receipt> {
   let originalName: string | null = null
   let originalMime: string | null = null
 
-  const fileCount = (input.files ?? []).length
-  const stripsEach = Math.max(
-    1,
-    Math.floor(MAX_SCAN_PAGES / Math.max(1, fileCount)),
-  )
   for (const file of input.files ?? []) {
     originalName ??= file.name
     originalMime ??= file.type
@@ -299,9 +164,7 @@ export async function uploadScan(input: ScanInput): Promise<Receipt> {
       file.type.startsWith("image/") ||
       /\.(jpe?g|png|webp|heic|heif|gif)$/i.test(file.name)
     ) {
-      images.push(
-        ...(await prepareImage(file, Math.min(MAX_STRIPS, stripsEach))),
-      )
+      images.push(await prepareImage(file))
     } else if (
       file.type.startsWith("text/") ||
       /\.(txt|eml|html?)$/i.test(file.name)
@@ -360,12 +223,7 @@ export async function addScanPages(
   if (room <= 0)
     throw new Error(`A scan can have at most ${MAX_SCAN_PAGES} parts`)
   const images: File[] = []
-  for (const file of files) {
-    if (images.length >= room) break
-    images.push(
-      ...(await prepareImage(file, Math.min(MAX_STRIPS, room - images.length))),
-    )
-  }
+  for (const file of files.slice(0, room)) images.push(await prepareImage(file))
   const form = new FormData()
   for (const img of images.slice(0, room)) form.append("files", img)
   form.set("tz", timeZone)

@@ -101,7 +101,7 @@ export function userPrompt(hasImages: boolean, text: string | null): string {
   const parts: string[] = []
   if (hasImages) {
     parts.push(
-      "Extract the financial data from the attached image(s). Multiple images are consecutive parts of the same document, top to bottom (pages, or photos / strips of one long receipt). Neighbouring parts can overlap: a line that appears at the bottom of one part and again at the top of the next, or is cut across them, is counted once.",
+      "Extract the financial data from the attached image(s). Multiple images are consecutive parts of the same document, top to bottom (pages, or several photos of one long receipt). Neighbouring parts can overlap: a line that appears at the bottom of one part and again at the top of the next, or is cut across them, is counted once.",
     )
   }
   if (text) {
