@@ -71,13 +71,14 @@ Rules for numbers:
 - Many currencies use "." for thousands: "Rp 35.000" is 35000, "Rp 1.250.000,00" is 1250000. "€12,50" is 12.5.
 - IDR, VND, KRW and JPY amounts are never fractional. Both "." and "," are thousands separators there: "68.200" is 68200 and "20,000" is 20000, never 68.2 or 20. This is only for money.
 - Quantities can be fractional (litres, kg): "Volume 28.43L" or "28,430 L" of fuel is quantity 28.43, and "0.512 kg" is 0.512.
+- totalLabel: the label printed on the final total line, exactly as written ("TOTAL", "Grand Total", "Total Tagihan", "Total Bayar"). A SUBTOTAL is not the final total. If the final total line isn't in the image (the photo is cut off at the bottom), totalLabel and total are null: never compute or guess it.
 - total is the final amount actually paid (after tax, service, shipping, discount). On marketplace receipts that is "Total Tagihan" / "Total Pembayaran". Never invent numbers; use null when not visible.
 - charges: copy EVERY line printed between the purchased items and the final total, one entry each, in order: label exactly as printed, amount as printed with its sign (discounts, vouchers and promos are negative). Include subtotals, taxes, service charges, delivery, insurance, app / service fees ("biaya layanan"), tips, vouchers and discounts. Don't add them up, don't skip any, don't merge two lines. Example: [{"label":"Ongkos kirim","amount":22000},{"label":"Biaya layanan","amount":15100},{"label":"Diskon 25%","amount":-30000}].
 - subtotal is the amount before tax/service if printed.
 - For statementRows use negative amounts for money going out and positive for money coming in.
 
 Rules for text:
-- merchant: the store name as printed at the top, on one line, without address or phone ("SPBU 34.15807", "Starbucks Plaza Senayan", "Indomaret"). Not a product name. merchantRaw: the header text exactly as printed.
+- merchant: the store name as printed at the top, on one line, without address or phone ("SPBU 34.15807", "Starbucks Plaza Senayan", "Indomaret"). Never a product / item name: if the top of the receipt with the store name is cut off, merchant and merchantRaw are null. merchantRaw: the header text exactly as printed.
 - platform: the marketplace or app the order went through, when it isn't the seller itself: "Tokopedia", "Shopee", "Lazada", "Blibli", "TikTok Shop", "GoFood", "GrabFood", "ShopeeFood", "Traveloka", "Tiket.com". Then merchant is the seller / shop / restaurant on it ("Penjual: GAD Official" gives merchant "GAD Official", platform "Tokopedia"). null for a physical store.
 - date as YYYY-MM-DD, time as HH:MM (24h). If the year is missing assume the most recent past date. Today is ${ctx.today}.
 - currency: ISO 4217 code (USD, IDR, EUR...) or token ticker (BTC, USDC). If no symbol is shown, use ${ctx.displayCurrency} only when the amounts clearly fit it, otherwise null.

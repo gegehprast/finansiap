@@ -721,7 +721,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add the next part of a long receipt and read it again */
+        /** Add a part of a long receipt (above or below) and read it again */
         post: operations["addReceiptPages"];
         delete?: never;
         options?: never;
@@ -1066,7 +1066,7 @@ export interface components {
              * @constant
              */
             status: "ok";
-            /** @example 2026-11-21T17:21:15.273Z */
+            /** @example 2026-11-22T07:17:15.922Z */
             timestamp: string;
             /** @example 123.456 */
             uptime: number;
@@ -1366,6 +1366,8 @@ export interface components {
             walletId: string | null;
             warnings: string[];
             confidence: number | null;
+            /** @default [] */
+            missingParts: ("top" | "bottom")[];
         };
         Counterparty: {
             id: string;

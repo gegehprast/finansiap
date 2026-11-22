@@ -28,6 +28,7 @@ import {
 import { balancesByAccount } from "@/services/wallets"
 import {
   type Extraction,
+  missingParts,
   taxIncludedInItems,
   totalsMismatch,
 } from "./extraction"
@@ -89,6 +90,8 @@ export const DraftSchema = z
     walletId: z.string().nullable(),
     warnings: z.array(z.string()),
     confidence: z.number().nullable(),
+    /** Ends of a receipt that aren't in the photo(s); add them as parts. */
+    missingParts: z.array(z.enum(["top", "bottom"])).default([]),
   })
   .meta({ id: "ReceiptDraft" })
 
@@ -455,6 +458,7 @@ export async function resolveDraft(
     walletId: null,
     warnings,
     confidence: x.confidenceOverall,
+    missingParts: missingParts(x),
   }
   const code = knownCode(x.currency)
 
@@ -530,10 +534,14 @@ async function resolveReceipt(
 ): Promise<DraftTx> {
   const flags = new Set<string>()
   const warnings: string[] = []
-  const merchant = x.merchant ?? x.merchantRaw
+  const missing = missingParts(x)
+  // With the header cut off, the "store name" is usually the first item.
+  const merchant = missing.includes("top")
+    ? null
+    : (x.merchant ?? x.merchantRaw)
   const cp =
     (merchant ? await matchCounterparty(db, ctx.userId, merchant) : null) ??
-    (x.merchantRaw && x.merchantRaw !== merchant
+    (merchant && x.merchantRaw && x.merchantRaw !== merchant
       ? await matchCounterparty(db, ctx.userId, x.merchantRaw)
       : null)
 
@@ -601,9 +609,10 @@ async function resolveReceipt(
   if (!when.ok) flags.add("occurredAt")
   if ((x.confidenceDate ?? 1) < LOW) flags.add("occurredAt")
 
+  // A cut-off bottom is shown as its own prompt to add the rest.
   if (x.total === null) {
     flags.add("amount")
-    warnings.push("Couldn't read the total.")
+    if (!missing.includes("bottom")) warnings.push("Couldn't read the total.")
   }
   if ((x.confidenceTotal ?? 1) < LOW) flags.add("amount")
   const mismatch = totalsMismatch(x)
@@ -642,6 +651,21 @@ async function resolveReceipt(
     }
   }
 
+  // No total in the photo: start from what the lines add up to.
+  const amount =
+    x.total === null && lineItems.length
+      ? fmt(
+          lineItems.reduce(
+            (sum, l) =>
+              l.kind === "discount"
+                ? sum - Number(l.amount)
+                : sum + Number(l.amount),
+            0,
+          ),
+          decimals,
+        )
+      : fmt(x.total, decimals)
+
   return {
     kind: "expense",
     occurredAt: when.iso,
@@ -658,7 +682,7 @@ async function resolveReceipt(
         ? `Prices include tax ${fmt(x.tax, decimals)}`
         : null,
     accountId: account?.id ?? null,
-    amount: fmt(x.total, decimals),
+    amount,
     toAccountId: null,
     toAmount: null,
     fee: null,

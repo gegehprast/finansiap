@@ -9,9 +9,12 @@ export function ReceiptImage({
   page = 0,
   className,
   full,
+  version,
 }: {
   receiptId: string
   page?: number
+  /** Changes when the scan's pages are reordered (a part added on top). */
+  version?: number
   className?: string
   /** Show the whole page at its natural aspect ratio instead of a cropped tile. */
   full?: boolean
@@ -22,20 +25,20 @@ export function ReceiptImage({
   useEffect(() => {
     let revoked = false
     let objectUrl: string | null = null
-    void authFetch(`/api/receipts/${receiptId}/pages/${page}`).then(
-      async (res) => {
-        if (revoked) return
-        // Text-only scans have no image: render nothing.
-        if (!res.ok) return setMissing(true)
-        objectUrl = URL.createObjectURL(await res.blob())
-        setUrl(objectUrl)
-      },
-    )
+    void authFetch(
+      `/api/receipts/${receiptId}/pages/${page}${version ? `?v=${version}` : ""}`,
+    ).then(async (res) => {
+      if (revoked) return
+      // Text-only scans have no image: render nothing.
+      if (!res.ok) return setMissing(true)
+      objectUrl = URL.createObjectURL(await res.blob())
+      setUrl(objectUrl)
+    })
     return () => {
       revoked = true
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [receiptId, page])
+  }, [receiptId, page, version])
 
   if (missing) return null
   if (!url)

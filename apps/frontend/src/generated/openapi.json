@@ -5698,7 +5698,7 @@
     "/api/receipts/{id}/pages": {
       "post": {
         "operationId": "addReceiptPages",
-        "summary": "Add the next part of a long receipt and read it again",
+        "summary": "Add a part of a long receipt (above or below) and read it again",
         "tags": [
           "Scans"
         ],
@@ -7790,7 +7790,7 @@
           },
           "timestamp": {
             "type": "string",
-            "example": "2026-11-21T17:21:15.273Z"
+            "example": "2026-11-22T07:17:15.922Z"
           },
           "uptime": {
             "type": "number",
@@ -9575,6 +9575,17 @@
                 "type": "null"
               }
             ]
+          },
+          "missingParts": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "top",
+                "bottom"
+              ]
+            }
           }
         },
         "required": [
@@ -9583,7 +9594,8 @@
           "balances",
           "walletId",
           "warnings",
-          "confidence"
+          "confidence",
+          "missingParts"
         ],
         "additionalProperties": false
       },

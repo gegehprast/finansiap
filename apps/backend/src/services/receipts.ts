@@ -375,6 +375,8 @@ export async function addReceiptPages(
   id: string,
   files: File[],
   timezone: string | null,
+  /** "start" when the new part is the top of the receipt. */
+  position: "start" | "end" = "end",
 ): Promise<Result<ReceiptDto, AppError>> {
   const r = await ownReceipt(userId, id)
   if (r.isErr()) return err(r.error)
@@ -427,7 +429,11 @@ export async function addReceiptPages(
             ),
           )
       : []
-    const imagePaths = [...r.value.imagePaths, ...added]
+    // Parts are read in order, top to bottom.
+    const imagePaths =
+      position === "start"
+        ? [...added, ...r.value.imagePaths]
+        : [...r.value.imagePaths, ...added]
     const [row] = await db
       .update(receipts)
       .set({

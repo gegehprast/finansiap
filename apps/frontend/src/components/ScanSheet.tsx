@@ -1,9 +1,11 @@
 import {
   AlertTriangle,
+  ArrowDownToLine,
+  ArrowUpToLine,
   Check,
   FileText,
-  ImagePlus,
   RotateCw,
+  Scissors,
 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useUi } from "@/components/app-state"
@@ -157,17 +159,31 @@ function ScanHeader({ receipt }: { receipt: Receipt }) {
       </div>
     ) : null
   }
+  // Indexes shift when a top part is added; the version busts the cache.
+  const missing =
+    receipt.status === "ready" ? (receipt.draft?.missingParts ?? []) : []
   return (
     <div className="space-y-2">
+      <AddPart
+        receipt={receipt}
+        position="start"
+        highlight={missing.includes("top")}
+      />
       {Array.from({ length: receipt.pageCount }, (_, i) => (
         <ReceiptImage
-          key={i}
+          key={`${receipt.pageCount}:${i}`}
           receiptId={receipt.id}
           page={i}
+          version={receipt.pageCount}
           full
           className="w-full"
         />
       ))}
+      <AddPart
+        receipt={receipt}
+        position="end"
+        highlight={missing.includes("bottom")}
+      />
       <div className="flex flex-wrap items-center justify-between gap-x-2">
         <span className="text-[12px] text-faint">
           {receipt.durationMs
@@ -175,59 +191,164 @@ function ScanHeader({ receipt }: { receipt: Receipt }) {
             : ""}
           {receipt.pageCount > 1 ? ` · ${receipt.pageCount} parts` : ""}
         </span>
-        <span className="flex">
-          <AddPartButton receipt={receipt} />
-          <RereadButton receipt={receipt} />
-        </span>
+        <RereadButton receipt={receipt} />
       </div>
     </div>
   )
 }
 
-/**
- * Long receipt that didn't fit in one photo: add the next part to this scan.
- * The whole scan is read again with every part (a saved one becomes a draft
- * to Replace, as with "Read again").
- */
-function AddPartButton({ receipt }: { receipt: Receipt }) {
+type Part = "start" | "end"
+
+/** File picker that adds photos above or below the scan's current parts. */
+function useAddPart(receipt: Receipt) {
   const toast = useToast()
   const input = useRef<HTMLInputElement>(null)
-  const [busy, setBusy] = useState(false)
-  if (receipt.status === "discarded" || receipt.pageCount >= MAX_SCAN_PAGES)
-    return null
+  const where = useRef<Part>("end")
+  const [busy, setBusy] = useState<Part | null>(null)
+  const can =
+    receipt.pageCount > 0 &&
+    receipt.status !== "discarded" &&
+    receipt.pageCount < MAX_SCAN_PAGES
+  const element = (
+    <input
+      ref={input}
+      type="file"
+      accept="image/*"
+      multiple
+      hidden
+      onChange={async (e) => {
+        const files = Array.from(e.target.files ?? [])
+        e.target.value = ""
+        if (!files.length) return
+        const position = where.current
+        setBusy(position)
+        try {
+          await addScanPages(receipt, files, position)
+          toast.show("Added. Reading all parts…")
+        } catch (err) {
+          toast.show(errorMessage(err), { tone: "error" })
+        } finally {
+          setBusy(null)
+        }
+      }}
+    />
+  )
+  const pick = (position: Part) => {
+    where.current = position
+    input.current?.click()
+  }
+  return { can, element, pick, busy }
+}
+
+/**
+ * Long receipt that didn't fit in one photo: add the part above or below.
+ * The whole scan is read again with every part, top to bottom (a saved one
+ * becomes a draft to Replace, as with "Read again").
+ */
+function AddPart({
+  receipt,
+  position,
+  highlight,
+}: {
+  receipt: Receipt
+  position: Part
+  highlight: boolean
+}) {
+  const add = useAddPart(receipt)
+  if (!add.can) return null
+  const top = position === "start"
   return (
     <>
-      <input
-        ref={input}
-        type="file"
-        accept="image/*"
-        multiple
-        hidden
-        onChange={async (e) => {
-          const files = Array.from(e.target.files ?? [])
-          e.target.value = ""
-          if (!files.length) return
-          setBusy(true)
-          try {
-            await addScanPages(receipt, files)
-            toast.show("Added. Reading all parts…")
-          } catch (err) {
-            toast.show(errorMessage(err), { tone: "error" })
-          } finally {
-            setBusy(false)
-          }
-        }}
-      />
-      <Button
-        size="sm"
-        variant="ghost"
-        className="w-auto"
-        loading={busy}
-        onClick={() => input.current?.click()}
+      {add.element}
+      <button
+        type="button"
+        disabled={!!add.busy}
+        onClick={() => add.pick(position)}
+        className={cx(
+          "flex w-full items-center justify-center gap-2 rounded-xl border border-dashed px-3 py-2 text-[13px] transition disabled:opacity-60",
+          highlight
+            ? "border-warn bg-warn-soft text-warn"
+            : "border-line text-muted hover:border-accent hover:text-ink",
+        )}
       >
-        <ImagePlus className="size-4" /> Next part
-      </Button>
+        {add.busy ? (
+          <Spinner className="size-4" />
+        ) : top ? (
+          <ArrowUpToLine className="size-4" />
+        ) : (
+          <ArrowDownToLine className="size-4" />
+        )}
+        {highlight
+          ? top
+            ? "Top cut off · add the part above"
+            : "Bottom cut off · add the part below"
+          : top
+            ? "Add the part above"
+            : "Add the part below"}
+      </button>
     </>
+  )
+}
+
+/**
+ * Says which end of the receipt isn't in the photo and what that means for
+ * the draft, with the button to add it right there.
+ */
+function MissingParts({
+  receipt,
+  missing,
+}: {
+  receipt: Receipt
+  missing: Array<"top" | "bottom">
+}) {
+  const add = useAddPart(receipt)
+  if (missing.length === 0) return null
+  const top = missing.includes("top")
+  const bottom = missing.includes("bottom")
+  return (
+    <div className="space-y-2 rounded-xl bg-warn-soft px-3 py-2.5 text-sm text-warn">
+      {add.element}
+      <p className="flex gap-2">
+        <Scissors className="mt-0.5 size-4 shrink-0" />
+        <span>
+          {top && bottom
+            ? "The store name and the total aren't in the photo. "
+            : top
+              ? "The store name isn't in the photo. "
+              : "The total isn't in the photo. "}
+          {bottom ? "The amount is what the lines add up to for now. " : ""}
+          {add.can
+            ? "Add the missing part and it's all read again."
+            : "Fill in the rest by hand."}
+        </span>
+      </p>
+      {add.can ? (
+        <div className="flex flex-wrap gap-2 pl-6">
+          {top ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="w-auto"
+              loading={add.busy === "start"}
+              onClick={() => add.pick("start")}
+            >
+              <ArrowUpToLine className="size-4" /> Add the top
+            </Button>
+          ) : null}
+          {bottom ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="w-auto"
+              loading={add.busy === "end"}
+              onClick={() => add.pick("end")}
+            >
+              <ArrowDownToLine className="size-4" /> Add the bottom
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   )
 }
 
@@ -408,6 +529,7 @@ function ReadyView({
           Replace; discarding keeps the saved transaction as it is.
         </p>
       ) : null}
+      <MissingParts receipt={receipt} missing={draft.missingParts ?? []} />
       <TxForm
         key={`${receipt.id}:${receipt.updatedAt}`}
         initial={initialFromDraft(tx ?? {})}

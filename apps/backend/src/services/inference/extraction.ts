@@ -53,6 +53,11 @@ export const ExtractionSchema = z.object({
   date: str,
   time: str,
   currency: str,
+  /**
+   * The label printed on the final total line ("TOTAL", "Total Tagihan").
+   * null means that line isn't in the photo: the bottom is cut off.
+   */
+  totalLabel: str,
   total: num,
   subtotal: num,
   tax: num,
@@ -160,6 +165,7 @@ export const EXTRACTION_JSON_SCHEMA = {
     date: nullable("string"),
     time: nullable("string"),
     currency: nullable("string"),
+    totalLabel: nullable("string"),
     total: nullable("number"),
     subtotal: nullable("number"),
     platform: nullable("string"),
@@ -236,6 +242,7 @@ export const EXTRACTION_JSON_SCHEMA = {
     "date",
     "time",
     "currency",
+    "totalLabel",
     "total",
     "subtotal",
     "platform",
@@ -530,6 +537,28 @@ export function taxIncludedInItems(x: Extraction): boolean {
     Math.abs(rest - x.total) <= tolerance &&
     Math.abs(rest + x.tax - x.total) > tolerance
   )
+}
+
+export type ReceiptPart = "top" | "bottom"
+
+const squash = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "")
+
+/**
+ * Which ends of a receipt aren't in the photo(s). The top is missing when no
+ * store name was read, or the "store name" is really the first item (the
+ * header was cut off). The bottom is missing when no final total line was
+ * seen; a SUBTOTAL alone doesn't count. The model is told to give a null
+ * total then, and any number it gave anyway is dropped: it would be a guess.
+ */
+export function missingParts(x: Extraction): ReceiptPart[] {
+  if (x.docType !== "receipt") return []
+  const out: ReceiptPart[] = []
+  const merchant = x.merchant ?? x.merchantRaw
+  const items = new Set(x.items.map((i) => squash(i.name)))
+  if (!merchant || items.has(squash(merchant))) out.push("top")
+  if (!x.totalLabel || /^\s*sub\s*-?\s*total/i.test(x.totalLabel))
+    out.push("bottom")
+  return out
 }
 
 /**

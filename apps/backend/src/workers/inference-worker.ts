@@ -12,6 +12,7 @@ import {
   type Extraction,
   ExtractionSchema,
   fixThousandsSeparators,
+  missingParts,
   totalsMismatch,
 } from "@/services/inference/extraction"
 import {
@@ -251,6 +252,8 @@ async function processJob(job: ReceiptJob): Promise<void> {
         repeats,
       })
     }
+    // No total line in the photo: a total the model gave anyway is a guess.
+    if (missingParts(candidate).includes("bottom")) candidate.total = null
     const mismatch = totalsMismatch(candidate)
     if (mismatch && attempt === 0 && candidate.docType === "receipt") {
       extraction = candidate // keep as fallback

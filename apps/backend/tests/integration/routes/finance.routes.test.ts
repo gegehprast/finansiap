@@ -901,9 +901,10 @@ describe("scans", () => {
     ).json()) as J
     expect(created.pageCount).toBe(1)
 
-    const add = (files: File[], token = admin) => {
+    const add = (files: File[], token = admin, position?: "start") => {
       const f = new FormData()
       for (const file of files) f.append("files", file)
+      if (position) f.set("position", position)
       return fetch(`${BASE}/api/receipts/${created.id}/pages`, {
         method: "POST",
         headers: { authorization: `Bearer ${token}` },
@@ -915,8 +916,16 @@ describe("scans", () => {
     const body = (await res.json()) as J
     expect(body.pageCount).toBe(3)
     expect(body.status).toBe("queued")
+    // The top of the receipt, added afterwards, becomes the first part.
+    expect((await add([png(9)], admin, "start")).status).toBe(200)
+    const first = new Uint8Array(
+      await (
+        await fetch(`${BASE}/api/receipts/${created.id}/pages/0`, { headers })
+      ).arrayBuffer(),
+    )
+    expect(first.at(-1)).toBe(9)
     // Over the 6-part limit, nothing, someone else's scan.
-    expect((await add([png(4), png(5), png(6), png(7)])).status).toBe(400)
+    expect((await add([png(4), png(5), png(6)])).status).toBe(400)
     expect((await add([])).status).toBe(400)
     expect((await add([png(8)], member)).status).toBe(404)
     await api(admin, "POST", `/api/receipts/${created.id}/discard`)

@@ -89,13 +89,14 @@ createRoute("POST", "/api/receipts")
 
 /**
  * POST /api/receipts/:id/pages — multipart/form-data:
- *   files[]  the next part(s) of a long receipt
- *   tz       IANA timezone of the device
+ *   files[]   more part(s) of a long receipt
+ *   position  "end" (default: below the others) or "start" (the top part)
+ *   tz        IANA timezone of the device
  */
 createRoute("POST", "/api/receipts/:id/pages")
   .openapi({
     operationId: "addReceiptPages",
-    summary: "Add the next part of a long receipt and read it again",
+    summary: "Add a part of a long receipt (above or below) and read it again",
     tags: ["Scans"],
   })
   .security()
@@ -117,6 +118,7 @@ createRoute("POST", "/api/receipts/:id/pages")
       params.id,
       files,
       typeof tz === "string" && tz ? tz : null,
+      form.get("position") === "start" ? "start" : "end",
     )
     if (receipt.isErr()) return fail(res, receipt.error)
     return res.ok(receipt.value)

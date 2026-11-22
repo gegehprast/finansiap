@@ -6,6 +6,7 @@ import {
   dropOverlapRepeats,
   ExtractionSchema,
   fixThousandsSeparators,
+  missingParts,
   taxIncludedInItems,
   totalsMismatch,
 } from "@/services/inference/extraction"
@@ -73,6 +74,41 @@ describe("totalsMismatch", () => {
   })
   test("no items means nothing to check", () => {
     expect(totalsMismatch(extraction({ total: 1 }))).toBeNull()
+  })
+})
+
+describe("missingParts", () => {
+  const items = [{ name: "ANGGUR SHINE MU", quantity: 1, total: 38800 }]
+  test("whole receipt", () => {
+    expect(
+      missingParts(
+        extraction({ merchant: "AEON", totalLabel: "TOTAL", total: 1, items }),
+      ),
+    ).toEqual([])
+  })
+  test("header cut off: no store name, or the first item read as one", () => {
+    const x = extraction({
+      merchant: "Anggur shine mu",
+      totalLabel: "TOTAL",
+      items,
+    })
+    expect(missingParts(x)).toEqual(["top"])
+    expect(missingParts(extraction({ totalLabel: "TOTAL", items }))).toEqual([
+      "top",
+    ])
+  })
+  test("footer cut off: no total line, or only a subtotal", () => {
+    expect(missingParts(extraction({ merchant: "AEON", items }))).toEqual([
+      "bottom",
+    ])
+    expect(
+      missingParts(
+        extraction({ merchant: "AEON", totalLabel: "SUBTOTAL", items }),
+      ),
+    ).toEqual(["bottom"])
+  })
+  test("only for receipts", () => {
+    expect(missingParts(extraction({ docType: "transfer" }))).toEqual([])
   })
 })
 

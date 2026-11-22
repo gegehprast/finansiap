@@ -348,12 +348,13 @@ export async function uploadScan(input: ScanInput): Promise<Receipt> {
 }
 
 /**
- * Add the next part(s) of a long receipt to an existing scan. The server
- * reads it again with all parts.
+ * Add part(s) of a long receipt to an existing scan, below the others or
+ * ("start") above them. The server reads it again with all parts.
  */
 export async function addScanPages(
   receipt: Pick<Receipt, "id" | "pageCount">,
   files: File[],
+  position: "start" | "end" = "end",
 ): Promise<Receipt> {
   const room = MAX_SCAN_PAGES - receipt.pageCount
   if (room <= 0)
@@ -368,6 +369,7 @@ export async function addScanPages(
   const form = new FormData()
   for (const img of images.slice(0, room)) form.append("files", img)
   form.set("tz", timeZone)
+  form.set("position", position)
   const res = await authFetch(`/api/receipts/${receipt.id}/pages`, {
     method: "POST",
     body: form,

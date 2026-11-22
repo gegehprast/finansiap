@@ -126,8 +126,7 @@ export function MultiPick({
                     <li key={o.value}>
                       <button
                         type="button"
-                        role="checkbox"
-                        aria-checked={on}
+                        aria-pressed={on}
                         onClick={() => toggle(o.value)}
                         className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-surface-2"
                       >
