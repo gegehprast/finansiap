@@ -41,6 +41,8 @@ import {
   api,
   type Category,
   errorMessage,
+  type Recurring,
+  type RecurringTemplate,
   setToken,
   unwrap,
 } from "@/lib/api"
@@ -408,7 +410,7 @@ export function RecurringPage() {
   const categories = useCategories()
   const qc = useQueryClient()
   const toast = useToast()
-  const [open, setOpen] = useState(false)
+  const [editing, setEditing] = useState<Recurring | "new" | null>(null)
   const options = accountOptions(wallets.data).filter((a) => a.canEdit)
 
   const toggle = async (id: string, active: boolean) => {
@@ -450,7 +452,12 @@ export function RecurringPage() {
                     !r.active && "opacity-50",
                   )}
                 >
-                  <div className="min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => setEditing(r)}
+                    aria-label={`Edit ${r.name}`}
+                    className="min-w-0 flex-1 text-left"
+                  >
                     <p className="truncate font-medium">{r.name}</p>
                     <p className="truncate text-[13px] text-muted">
                       {t.kind === "income" ? "+" : "−"}
@@ -461,7 +468,7 @@ export function RecurringPage() {
                         : INTERVAL_UNIT[r.interval]}{" "}
                       · next {new Date(r.nextRunAt).toLocaleDateString()}
                     </p>
-                  </div>
+                  </button>
                   <Chip
                     active={r.active}
                     onClick={() => void toggle(r.id, !r.active)}
@@ -489,14 +496,15 @@ export function RecurringPage() {
       <Button
         variant="primary"
         className="w-full"
-        onClick={() => setOpen(true)}
+        onClick={() => setEditing("new")}
         disabled={options.length === 0}
       >
         Add recurring
       </Button>
-      {open ? (
+      {editing ? (
         <RecurringSheet
-          onClose={() => setOpen(false)}
+          rule={editing === "new" ? null : editing}
+          onClose={() => setEditing(null)}
           categories={categories.data ?? []}
         />
       ) : null}
@@ -511,10 +519,24 @@ const INTERVAL_UNIT = {
   yearly: "year",
 } as const
 
+/** YYYY-MM-DD in the device's time zone. */
+const localDay = (d: Date) => d.toLocaleDateString("en-CA")
+
+interface RuleTemplate {
+  kind?: "expense" | "income"
+  amount?: string
+  accountId?: string
+  categoryId?: string | null
+  counterparty?: string | null
+}
+
+/** New recurring rule, or edit one (rule given). */
 function RecurringSheet({
+  rule,
   onClose,
   categories,
 }: {
+  rule: Recurring | null
   onClose: () => void
   categories: Category[]
 }) {
@@ -522,39 +544,68 @@ function RecurringSheet({
   const qc = useQueryClient()
   const toast = useToast()
   const options = accountOptions(wallets.data).filter((a) => a.canEdit)
-  const [name, setName] = useState("")
-  const [kind, setKind] = useState<"expense" | "income">("expense")
-  const [amount, setAmount] = useState("")
-  const [accountId, setAccountId] = useState(options[0]?.id ?? "")
-  const [categoryId, setCategoryId] = useState("")
+  const t = (rule?.template ?? {}) as RuleTemplate
+  const initialStart = localDay(rule ? new Date(rule.nextRunAt) : new Date())
+  const [name, setName] = useState(rule?.name ?? "")
+  const [kind, setKind] = useState<"expense" | "income">(t.kind ?? "expense")
+  const [amount, setAmount] = useState(t.amount ?? "")
+  const [accountId, setAccountId] = useState(
+    t.accountId ?? options[0]?.id ?? "",
+  )
+  const [categoryId, setCategoryId] = useState(t.categoryId ?? "")
   const [interval, setInterval] = useState<
     "daily" | "weekly" | "monthly" | "yearly"
-  >("monthly")
-  const [start, setStart] = useState(new Date().toISOString().slice(0, 10))
-  const [review, setReview] = useState(false)
+  >(rule?.interval ?? "monthly")
+  const [start, setStart] = useState(initialStart)
+  const [review, setReview] = useState(rule?.requireReview ?? false)
   const [busy, setBusy] = useState(false)
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     setBusy(true)
+    // Keep fields the form doesn't show (merchant link, tags…).
+    const template: RecurringTemplate = {
+      ...(rule?.template as Partial<RecurringTemplate> | undefined),
+      kind,
+      accountId,
+      amount: amount.replace(/,/g, ""),
+      counterparty:
+        rule && t.counterparty && t.counterparty !== rule.name
+          ? t.counterparty
+          : name,
+      categoryId: categoryId || null,
+    }
     try {
-      unwrap(
-        await api.POST("/api/recurring", {
-          body: {
-            name,
-            interval,
-            startAt: new Date(`${start}T09:00:00`).toISOString(),
-            requireReview: review,
-            template: {
-              kind,
-              accountId,
-              amount,
-              counterparty: name,
-              categoryId: categoryId || null,
+      if (rule) {
+        unwrap(
+          await api.PATCH("/api/recurring/{id}", {
+            params: { path: { id: rule.id } },
+            body: {
+              name,
+              interval,
+              requireReview: review,
+              template,
+              // Only move the schedule when the date was changed.
+              ...(start !== initialStart
+                ? { startAt: new Date(`${start}T09:00:00`).toISOString() }
+                : {}),
             },
-          },
-        }),
-      )
+          }),
+        )
+        toast.show("Saved")
+      } else {
+        unwrap(
+          await api.POST("/api/recurring", {
+            body: {
+              name,
+              interval,
+              startAt: new Date(`${start}T09:00:00`).toISOString(),
+              requireReview: review,
+              template,
+            },
+          }),
+        )
+      }
       void qc.invalidateQueries({ queryKey: ["recurring"] })
       onClose()
     } catch (err) {
@@ -565,7 +616,11 @@ function RecurringSheet({
   }
 
   return (
-    <Sheet open onClose={onClose} title="New recurring">
+    <Sheet
+      open
+      onClose={onClose}
+      title={rule ? "Edit recurring" : "New recurring"}
+    >
       <form onSubmit={submit} className="space-y-3">
         <div className="flex gap-1.5">
           <Chip active={kind === "expense"} onClick={() => setKind("expense")}>
@@ -631,7 +686,7 @@ function RecurringSheet({
               <option value="yearly">Yearly</option>
             </Select>
           </Field>
-          <Field label="First on">
+          <Field label={rule ? "Next on" : "First on"}>
             <Input
               type="date"
               value={start}
