@@ -1,6 +1,7 @@
 import { ASSET_KINDS } from "@finansiap/shared"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
+  ArchiveRestore,
   ArrowLeft,
   Bot,
   ChevronRight,
@@ -24,6 +25,7 @@ import { Link } from "wouter"
 import { useUi } from "@/components/app-state"
 import { BudgetBar } from "@/components/BudgetBar"
 import { RecurringSuggestions } from "@/components/RecurringSuggestions"
+import { TxList } from "@/components/TxList"
 import {
   Button,
   Card,
@@ -60,6 +62,7 @@ import {
   useReceipts,
   useRecurring,
   useRecurringSuggestions,
+  useTransactions,
   useUpdateMe,
   useWallets,
 } from "@/lib/queries"
@@ -148,6 +151,11 @@ export function MorePage() {
           />
           <Row href="/more/assets" icon={<Coins />} label="Assets & prices" />
           <Row href="/more/scans" icon={<ScanLine />} label="Scan history" />
+          <Row
+            href="/more/deleted"
+            icon={<ArchiveRestore />}
+            label="Recently deleted"
+          />
           <Row
             href="/more/model"
             icon={<Bot />}
@@ -1422,6 +1430,45 @@ export function AdminPage() {
           </ul>
         </Card>
       ) : null}
+    </div>
+  )
+}
+
+/** Deleted transactions: hidden from balances and reports, restorable. */
+export function DeletedPage() {
+  const list = useTransactions({ deleted: "true" })
+  const items = list.data?.pages.flatMap((p) => p.items) ?? []
+  return (
+    <div className="space-y-5">
+      <Back title="Recently deleted" />
+      {list.isPending ? (
+        <div className="flex justify-center py-8">
+          <Spinner />
+        </div>
+      ) : items.length ? (
+        <>
+          <p className="px-1 text-[13px] text-muted">
+            Not counted anywhere. Tap one to see it and restore it.
+          </p>
+          <TxList items={items} showDayTotals={false} />
+          {list.hasNextPage ? (
+            <Button
+              variant="ghost"
+              className="w-full"
+              loading={list.isFetchingNextPage}
+              onClick={() => void list.fetchNextPage()}
+            >
+              Show more
+            </Button>
+          ) : null}
+        </>
+      ) : (
+        <Card>
+          <Empty title="Nothing deleted">
+            Transactions you delete show up here, so you can restore them.
+          </Empty>
+        </Card>
+      )}
     </div>
   )
 }

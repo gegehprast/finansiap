@@ -187,6 +187,7 @@ export interface TxFilter {
   status?: "confirmed" | "needs_review"
   q?: string
   tag?: string
+  deleted?: "true"
   from?: string
   to?: string
 }

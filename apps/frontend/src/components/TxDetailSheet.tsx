@@ -1,4 +1,12 @@
-import { Check, Copy, Flag, Pencil, RotateCw, Trash2 } from "lucide-react"
+import {
+  Check,
+  Copy,
+  Flag,
+  Pencil,
+  RotateCcw,
+  RotateCw,
+  Trash2,
+} from "lucide-react"
 import { useState } from "react"
 import { useUi } from "@/components/app-state"
 import { ReceiptImage } from "@/components/ReceiptImage"
@@ -36,6 +44,17 @@ export function TxDetailSheet() {
       toast.show(errorMessage(e), { tone: "error" })
     } finally {
       setRereading(false)
+    }
+  }
+
+  const restore = async () => {
+    if (!t) return
+    try {
+      await del.mutateAsync({ id: t.id, restore: true })
+      ui.closeDetail()
+      toast.show("Restored")
+    } catch (e) {
+      toast.show(errorMessage(e), { tone: "error" })
     }
   }
 
@@ -213,7 +232,7 @@ export function TxDetailSheet() {
               ))}
             </div>
           ) : null}
-          {t.receiptId && t.canEdit && receipt.data ? (
+          {t.receiptId && t.canEdit && !t.deleted && receipt.data ? (
             <Button
               variant="ghost"
               size="sm"
@@ -224,7 +243,23 @@ export function TxDetailSheet() {
             </Button>
           ) : null}
 
-          {t.canEdit ? (
+          {t.deleted ? (
+            <div className="space-y-2 pt-1">
+              <p className="text-center text-sm text-muted">
+                Deleted. It isn't counted in balances or reports.
+              </p>
+              {t.canEdit ? (
+                <Button
+                  variant="primary"
+                  className="w-full"
+                  loading={del.isPending}
+                  onClick={() => void restore()}
+                >
+                  <RotateCcw className="size-4" /> Restore
+                </Button>
+              ) : null}
+            </div>
+          ) : t.canEdit ? (
             <div className="grid grid-cols-4 gap-2 pt-1">
               <Button
                 variant="secondary"

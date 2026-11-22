@@ -22,6 +22,7 @@ import {
   AssetsPage,
   BudgetsPage,
   CategoriesPage,
+  DeletedPage,
   ModelPage,
   MorePage,
   ProfilePage,
@@ -83,6 +84,7 @@ function Shell() {
           <Route path="/more/merchants" component={MerchantsPage} />
           <Route path="/more/assets" component={AssetsPage} />
           <Route path="/more/scans" component={ScansPage} />
+          <Route path="/more/deleted" component={DeletedPage} />
           <Route path="/more/model" component={ModelPage} />
           <Route path="/more/admin" component={AdminPage} />
           <Route>
