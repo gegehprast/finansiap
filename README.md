@@ -41,10 +41,10 @@ sudo ufw allow from 10.201.0.0/24 to any port 11434 proto tcp
 
 ### Phone access over Tailscale
 
-Publish the app on the machine's Tailscale IP in `.env`, so only devices in your tailnet can reach it:
+The app's port 3001 is published on 127.0.0.1 only. The recommended setup is the HTTPS proxy below on your Tailscale IP. For a quick plain-HTTP test, publish port 3001 on the Tailscale IP in `.env` instead, so only devices in your tailnet can reach it:
 
 ```bash
-APP_BIND=100.x.y.z    # your machine's Tailscale IP (tailscale ip -4)
+APP_HTTP_BIND=100.x.y.z    # your machine's Tailscale IP (tailscale ip -4)
 ```
 
 Then open `http://100.x.y.z:3001` on the phone. Docker publishes the port itself, so no firewall rule for 3001 is needed.
@@ -53,7 +53,7 @@ Over plain HTTP everything works except installing the app, the share target, th
 
 ### HTTPS
 
-`tailscale serve --bg 3001` works if your control server issues certificates (Tailscale does; Headscale doesn't). Otherwise use the bundled Caddy proxy (compose profile `https`). It listens on `APP_BIND:443` and gets a certificate in one of three ways (`TLS_MODE`):
+`tailscale serve --bg 3001` works if your control server issues certificates (Tailscale does; Headscale doesn't). Otherwise use the bundled Caddy proxy (compose profile `https`). It listens on `APP_BIND:443` (set `APP_BIND` to your Tailscale IP) and talks to the app over the compose network and gets a certificate in one of three ways (`TLS_MODE`):
 
 - `dns`: automatic Let's Encrypt certificates through the DNS-01 challenge. Caddy writes a temporary TXT record with your DNS provider's API, so nothing has to be reachable from the internet. The provider is configuration, not code: `DNS_PLUGIN` is any module from [caddy-dns](https://github.com/caddy-dns), `DNS_PROVIDER` its name, `DNS_API_TOKEN` a token that can edit the domain's records.
 - `internal`: Caddy's private CA. Install its root certificate on each device once.

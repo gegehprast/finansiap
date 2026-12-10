@@ -68,8 +68,11 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - uploads:/data/uploads
+    # The app's own port is for this machine only (or set APP_HTTP_BIND to
+    # reach it over plain HTTP elsewhere). The proxy talks to it over the
+    # compose network, so it isn't needed for HTTPS.
     ports:
-      - "${APP_BIND:-127.0.0.1}:3001:3001"
+      - "${APP_HTTP_BIND:-127.0.0.1}:3001:3001"
     depends_on:
       postgres:
         condition: service_healthy
