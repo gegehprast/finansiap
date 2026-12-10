@@ -276,9 +276,13 @@ export function useSaveTransaction() {
         }),
       )
     },
-    onSuccess: (_, { input }) => {
+    onSuccess: (saved, { id, input }) => {
       invalidateMoney(qc)
-      void budgetNudge(qc, toast, input)
+      // A new payment that took over a varying bill's pending estimate.
+      if (!id && saved.recurringRuleId) {
+        void qc.invalidateQueries({ queryKey: ["recurring"] })
+        toast.show("Replaced this bill's estimate with the real amount")
+      } else void budgetNudge(qc, toast, input)
     },
   })
 }
@@ -308,6 +312,39 @@ export function useDeleteTransaction() {
             }),
           ),
     onSuccess: () => invalidateMoney(qc),
+  })
+}
+
+/** Confirm a varying bill's estimate with the real amount. */
+export function useConfirmAmount() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, amount }: { id: string; amount: string }) =>
+      unwrap(
+        await api.POST("/api/transactions/{id}/confirm-amount", {
+          params: { path: { id } },
+          body: { amount },
+        }),
+      ),
+    onSuccess: () => {
+      invalidateMoney(qc)
+      void qc.invalidateQueries({ queryKey: ["recurring"] })
+    },
+  })
+}
+
+/** A recurring rule's past payments and current estimate. */
+export function useRecurringHistory(ruleId: string | null) {
+  return useQuery({
+    queryKey: ["recurring", "history", ruleId],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/recurring/{id}/history", {
+          params: { path: { id: ruleId as string } },
+        }),
+      ),
+    enabled: !!ruleId,
+    retry: false,
   })
 }
 

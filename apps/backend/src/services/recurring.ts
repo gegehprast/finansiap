@@ -1,6 +1,6 @@
 import { err, ok, type Result } from "@bunkit/result"
 import { toDecimalString } from "@finansiap/shared"
-import { and, asc, eq, gte, inArray, isNull, lte } from "drizzle-orm"
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm"
 import { z } from "zod"
 import { type AppError, NotFoundError } from "@/core/errors"
 import { logger } from "@/core/logger"
@@ -18,9 +18,9 @@ import {
   recurringRules,
   transactions,
 } from "@/db/schemas"
-import { dbTry } from "@/db/try"
+import { type DbOrTx, dbTry } from "@/db/try"
 import { accessibleWalletIds } from "@/services/access"
-import { normalizeName } from "@/services/counterparties"
+import { matchCounterparty, normalizeName } from "@/services/counterparties"
 import { notifyWalletMembers, publishToUser } from "@/services/events"
 import {
   createTransactionInTx,
@@ -192,6 +192,151 @@ export async function deleteRecurring(
   return result
 }
 
+// ---------------------------------------------------------------------------
+// Varying amounts: estimate from the last payments, confirm each one
+// ---------------------------------------------------------------------------
+
+/** How many recent payments the estimate averages. */
+const ESTIMATE_OF = 3
+
+export const RecurringHistorySchema = z
+  .object({
+    assetCode: z.string(),
+    /** Average of the last few payments; null without any. */
+    estimate: z.string().nullable(),
+    payments: z.array(
+      z.object({
+        transactionId: z.string(),
+        occurredAt: z.string(),
+        amount: z.string(),
+      }),
+    ),
+  })
+  .meta({ id: "RecurringHistory" })
+
+interface Payments {
+  assetCode: string
+  decimals: number
+  payments: Array<{ transactionId: string; occurredAt: Date; amount: bigint }>
+}
+
+/**
+ * Confirmed payments to the rule's payee in the rule's currency, newest
+ * first: ones the rule made (then confirmed) and ones entered by hand.
+ */
+async function rulePayments(
+  db: DbOrTx,
+  rule: RecurringRule,
+  limit: number,
+): Promise<Payments | null> {
+  const t = rule.template as {
+    kind?: unknown
+    accountId?: unknown
+    counterparty?: unknown
+    counterpartyId?: unknown
+  }
+  if (typeof t.accountId !== "string") return null
+  if (t.kind !== "expense" && t.kind !== "income") return null
+  const [account] = await db
+    .select({
+      assetId: accounts.assetId,
+      code: assets.code,
+      decimals: assets.decimals,
+    })
+    .from(accounts)
+    .innerJoin(assets, eq(assets.id, accounts.assetId))
+    .where(eq(accounts.id, t.accountId))
+  if (!account) return null
+  const payees = new Set<string>()
+  if (typeof t.counterpartyId === "string") payees.add(t.counterpartyId)
+  if (typeof t.counterparty === "string" && t.counterparty.trim()) {
+    const cp = await matchCounterparty(db, rule.userId, t.counterparty)
+    if (cp) payees.add(cp.id)
+  }
+  const walletIds = await accessibleWalletIds(db, rule.userId)
+  const out: Payments = {
+    assetCode: account.code,
+    decimals: account.decimals,
+    payments: [],
+  }
+  if (walletIds.length === 0) return out
+  const rows = await db
+    .select({
+      id: transactions.id,
+      occurredAt: transactions.occurredAt,
+      amount: postings.amount,
+    })
+    .from(transactions)
+    .innerJoin(postings, eq(postings.transactionId, transactions.id))
+    .innerJoin(accounts, eq(accounts.id, postings.accountId))
+    .where(
+      and(
+        inArray(accounts.walletId, walletIds),
+        eq(accounts.assetId, account.assetId),
+        eq(postings.isFee, false),
+        eq(transactions.kind, t.kind),
+        eq(transactions.status, "confirmed"),
+        isNull(transactions.deletedAt),
+        payees.size > 0
+          ? or(
+              eq(transactions.recurringRuleId, rule.id),
+              inArray(transactions.counterpartyId, [...payees]),
+            )
+          : eq(transactions.recurringRuleId, rule.id),
+      ),
+    )
+    .orderBy(desc(transactions.occurredAt))
+    .limit(limit * 2)
+  const seen = new Set<string>()
+  for (const r of rows) {
+    if (seen.has(r.id) || out.payments.length >= limit) continue
+    seen.add(r.id)
+    const a = BigInt(r.amount)
+    out.payments.push({
+      transactionId: r.id,
+      occurredAt: r.occurredAt,
+      amount: a < 0n ? -a : a,
+    })
+  }
+  return out
+}
+
+/** Average of the last few payments, rounded to whole units (it's an estimate). */
+function estimateOf(p: Payments): bigint | null {
+  const recent = p.payments.slice(0, ESTIMATE_OF)
+  if (recent.length === 0) return null
+  const sum = recent.reduce((a, x) => a + x.amount, 0n)
+  const unit = 10n ** BigInt(p.decimals) * BigInt(recent.length)
+  return ((sum + unit / 2n) / unit) * 10n ** BigInt(p.decimals)
+}
+
+/** Past payments and the current estimate, for the confirm screen. */
+export async function recurringHistory(
+  userId: string,
+  id: string,
+): Promise<Result<z.infer<typeof RecurringHistorySchema>, AppError>> {
+  return dbTry(async (db) => {
+    const [rule] = await db
+      .select()
+      .from(recurringRules)
+      .where(and(eq(recurringRules.id, id), eq(recurringRules.userId, userId)))
+    if (!rule) throw new NotFoundError("Recurring rule not found")
+    const p = await rulePayments(db, rule, 6)
+    if (!p) throw new NotFoundError("This rule has no account")
+    const estimate = estimateOf(p)
+    return {
+      assetCode: p.assetCode,
+      estimate:
+        estimate === null ? null : toDecimalString(estimate, p.decimals),
+      payments: p.payments.map((x) => ({
+        transactionId: x.transactionId,
+        occurredAt: x.occurredAt.toISOString(),
+        amount: toDecimalString(x.amount, p.decimals),
+      })),
+    }
+  }, "Failed to load payment history")
+}
+
 const MAX_CATCHUP = 24
 
 /** Materialise every due occurrence. Safe to call concurrently (Redis lock). */
@@ -228,11 +373,23 @@ export async function runDueRules(): Promise<Result<number, AppError>> {
       const walletIds = new Set<string>()
       try {
         await db.transaction(async (tx) => {
+          // Amount varies: enter the average of the last payments (the
+          // usual amount until there are any); the user confirms it.
+          let estimate: string | null = null
+          if (rule.requireReview && next <= new Date()) {
+            const p = await rulePayments(tx, rule, ESTIMATE_OF)
+            const e = p ? estimateOf(p) : null
+            if (p && e !== null && e > 0n)
+              estimate = toDecimalString(e, p.decimals)
+          }
           while (next <= new Date() && runs < MAX_CATCHUP) {
             if (rule.endAt && next > rule.endAt) break
-            const template = TransactionInputSchema.parse(
+            const parsed = TransactionInputSchema.parse(
               rule.template,
             ) as TransactionInput
+            const template = estimate
+              ? { ...parsed, amount: estimate, lineItems: undefined }
+              : parsed
             const result = await createTransactionInTx(
               tx,
               rule.userId,

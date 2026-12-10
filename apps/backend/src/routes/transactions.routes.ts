@@ -13,9 +13,11 @@ import {
   deleteRecurring,
   dismissRecurringSuggestion,
   listRecurring,
+  RecurringHistorySchema,
   RecurringInputSchema,
   RecurringSchema,
   RecurringSuggestionSchema,
+  recurringHistory,
   recurringSuggestions,
   toRecurringDto,
   updateRecurring,
@@ -40,6 +42,7 @@ import {
   upsertBudget,
 } from "@/services/reports"
 import {
+  confirmAmount,
   createTransaction,
   createTransactions,
   getTransaction,
@@ -156,6 +159,29 @@ createRoute("PUT", "/api/transactions/:id")
   .response(TransactionSchema)
   .handler(async ({ ctx, params, body, res }) => {
     const tx = await updateTransaction(requireUserId(ctx), params.id, body)
+    if (tx.isErr()) return fail(res, tx.error)
+    return res.ok(tx.value)
+  })
+
+createRoute("POST", "/api/transactions/:id/confirm-amount")
+  .openapi({
+    operationId: "confirmTransactionAmount",
+    summary: "Confirm with the real amount (varying recurring bills)",
+    tags: ["Transactions"],
+  })
+  .security()
+  .middlewares(authMiddleware())
+  .body(
+    z.object({
+      amount: z
+        .string()
+        .trim()
+        .regex(/^(\d+(\.\d*)?|\.\d+)$/, "Must be a positive number"),
+    }),
+  )
+  .response(TransactionSchema)
+  .handler(async ({ ctx, params, body, res }) => {
+    const tx = await confirmAmount(requireUserId(ctx), params.id, body.amount)
     if (tx.isErr()) return fail(res, tx.error)
     return res.ok(tx.value)
   })
@@ -452,6 +478,21 @@ createRoute("POST", "/api/recurring/suggestions/dismiss")
     )
     if (result.isErr()) return fail(res, result.error)
     return res.ok({ ok: true })
+  })
+
+createRoute("GET", "/api/recurring/:id/history")
+  .openapi({
+    operationId: "recurringHistory",
+    summary: "Past payments and the current estimate",
+    tags: ["Recurring"],
+  })
+  .security()
+  .middlewares(authMiddleware())
+  .response(RecurringHistorySchema)
+  .handler(async ({ ctx, params, res }) => {
+    const history = await recurringHistory(requireUserId(ctx), params.id)
+    if (history.isErr()) return fail(res, history.error)
+    return res.ok(history.value)
   })
 
 createRoute("POST", "/api/recurring")

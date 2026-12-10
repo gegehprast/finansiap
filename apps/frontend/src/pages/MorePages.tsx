@@ -37,6 +37,7 @@ import {
   Select,
   Sheet,
   Spinner,
+  Switch,
   useToast,
 } from "@/components/ui"
 import {
@@ -472,6 +473,7 @@ export function RecurringPage() {
                       <Pencil className="size-3.5 shrink-0 text-faint" />
                     </p>
                     <p className="truncate text-[13px] text-muted">
+                      {r.requireReview ? "≈ " : ""}
                       {t.kind === "income" ? "+" : "−"}
                       {acct ? money(t.amount ?? "0", acct.assetCode) : t.amount}{" "}
                       · every{" "}
@@ -650,8 +652,14 @@ function RecurringSheet({
             placeholder="Netflix, rent, salary…"
           />
         </Field>
+        <Switch
+          checked={review}
+          onChange={setReview}
+          label="Amount varies"
+          detail="Like electricity or IPL. Each one is entered as an estimate for you to confirm."
+        />
         <div className="grid grid-cols-2 gap-2">
-          <Field label="Amount">
+          <Field label={review ? "Usual amount" : "Amount"}>
             <Input
               required
               inputMode="decimal"
@@ -673,6 +681,14 @@ function RecurringSheet({
             </Select>
           </Field>
         </div>
+        {review ? (
+          <p className="-mt-1 text-[13px] text-faint">
+            The estimate is the average of your last 3 payments to{" "}
+            {name || "this payee"}; the usual amount is used until there are
+            any. Paying or scanning the real bill within a week replaces the
+            estimate.
+          </p>
+        ) : null}
         <Field label="Category">
           <Select
             value={categoryId}
@@ -706,15 +722,6 @@ function RecurringSheet({
             />
           </Field>
         </div>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={review}
-            onChange={(e) => setReview(e.target.checked)}
-            className="size-4"
-          />
-          Flag each one for review (amount varies, e.g. electricity)
-        </label>
         <Button
           type="submit"
           variant="primary"

@@ -801,6 +801,100 @@ describe("reports, budgets, recurring", () => {
     expect(after.some((s: J) => s.name === "Spotify")).toBe(false)
   })
 
+  test("varying bills: estimate, confirm, and a real payment replaces the estimate", async () => {
+    const day = 86_400_000
+    for (const [daysAgo, amount] of [
+      [92, "400000"],
+      [62, "450000"],
+      [31, "500000"],
+    ] as const) {
+      await api(admin, "POST", "/api/transactions", {
+        kind: "expense",
+        accountId: bca.accounts[0].id,
+        amount,
+        counterparty: "PLN Listrik",
+        occurredAt: new Date(Date.now() - daysAgo * day).toISOString(),
+      })
+    }
+    const rule = (
+      await api(admin, "POST", "/api/recurring", {
+        name: "Electricity",
+        interval: "monthly",
+        startAt: new Date(Date.now() - day).toISOString(),
+        requireReview: true,
+        template: {
+          kind: "expense",
+          accountId: bca.accounts[0].id,
+          amount: "300000",
+          counterparty: "PLN Listrik",
+        },
+      })
+    ).data
+    const pending = async () => {
+      let items: J[] = []
+      for (let i = 0; i < 20 && items.length === 0; i++) {
+        await runDueRules()
+        items = (
+          await api(admin, "GET", "/api/transactions?q=pln&status=needs_review")
+        ).data.items
+        if (items.length === 0) await Bun.sleep(100)
+      }
+      return items
+    }
+
+    // The estimate is the average of the last 3 payments, not the usual amount.
+    const [estimate] = await pending()
+    expect(estimate.recurringRuleId).toBe(rule.id)
+    expect(estimate.legs[0].amount).toBe("-450000")
+
+    const history = (
+      await api(admin, "GET", `/api/recurring/${rule.id}/history`)
+    ).data
+    expect(history.estimate).toBe("450000")
+    expect(history.assetCode).toBe("IDR")
+    expect(history.payments.map((p: J) => p.amount)).toEqual([
+      "500000",
+      "450000",
+      "400000",
+    ])
+
+    const confirmed = await api(
+      admin,
+      "POST",
+      `/api/transactions/${estimate.id}/confirm-amount`,
+      { amount: "472500" },
+    )
+    expect(confirmed.status).toBe(200)
+    expect(confirmed.data.status).toBe("confirmed")
+    expect(confirmed.data.legs[0].amount).toBe("-472500")
+    expect(confirmed.data.counterparty.name).toBe("PLN Listrik")
+
+    // Next month's estimate comes due; paying the real bill replaces it.
+    await api(admin, "PATCH", `/api/recurring/${rule.id}`, {
+      startAt: new Date(Date.now() - 3600_000).toISOString(),
+    })
+    const [next] = await pending()
+    expect(next.legs[0].amount).toBe("-474167")
+    const paid = await api(admin, "POST", "/api/transactions", {
+      kind: "expense",
+      accountId: bca.accounts[0].id,
+      amount: "481000",
+      counterparty: "PLN Listrik",
+      occurredAt: new Date().toISOString(),
+    })
+    expect(paid.status).toBe(201)
+    expect(paid.data.recurringRuleId).toBe(rule.id)
+    expect(paid.data.status).toBe("confirmed")
+    const gone = await api(admin, "GET", `/api/transactions/${next.id}`)
+    expect(gone.status).toBe(404)
+    const left = (
+      await api(admin, "GET", "/api/transactions?q=pln&status=needs_review")
+    ).data.items
+    expect(left).toHaveLength(0)
+
+    await api(admin, "DELETE", `/api/recurring/${rule.id}`)
+  })
+
   test("CSV export has a row per leg", async () => {
     const res = await fetch(`${BASE}/api/export/transactions.csv`, {
       headers: { authorization: `Bearer ${admin}` },

@@ -9,6 +9,7 @@ import {
 } from "lucide-react"
 import { useState } from "react"
 import { useUi } from "@/components/app-state"
+import { ConfirmAmount } from "@/components/ConfirmAmount"
 import { ReceiptImage } from "@/components/ReceiptImage"
 import { Button, cx, Sheet, Spinner, useToast } from "@/components/ui"
 import { errorMessage } from "@/lib/api"
@@ -102,7 +103,13 @@ export function TxDetailSheet() {
         </div>
       ) : (
         <div className="space-y-4">
-          {t.status === "needs_review" ? (
+          {t.status === "needs_review" &&
+          t.recurringRuleId &&
+          t.canEdit &&
+          !t.deleted &&
+          (t.kind === "expense" || t.kind === "income") ? (
+            <ConfirmAmount key={t.id} tx={t} onDone={ui.closeDetail} />
+          ) : t.status === "needs_review" ? (
             <div className="flex items-center gap-2 rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">
               <Flag className="size-4 shrink-0" />
               <span className="flex-1">{t.reviewNote ?? "Needs review"}</span>

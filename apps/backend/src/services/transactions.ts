@@ -36,6 +36,7 @@ import {
   lineItems,
   postings,
   receipts,
+  recurringRules,
   transactions,
   users,
   wallets,
@@ -161,6 +162,8 @@ export const TransactionSchema = z
     ),
     canEdit: z.boolean(),
     deleted: z.boolean(),
+    /** Made by (or replaced the estimate of) this recurring rule. */
+    recurringRuleId: z.string().nullable(),
   })
   .meta({ id: "Transaction" })
 
@@ -438,6 +441,23 @@ export async function createTransactionInTx(
     })
   }
 
+  // A real payment to a varying bill's payee replaces its pending estimate.
+  const estimate =
+    extra.recurringRuleId === undefined && counterpartyId
+      ? await pendingEstimate(tx, {
+          userId,
+          kind: input.kind,
+          counterpartyId,
+          accountId: input.accountId,
+          occurredAt,
+        })
+      : null
+  const walletIds = new Set(walletByAccount.values())
+  if (estimate) {
+    for (const w of estimate.walletIds) walletIds.add(w)
+    await tx.delete(transactions).where(eq(transactions.id, estimate.id))
+  }
+
   const [created] = await tx
     .insert(transactions)
     .values({
@@ -455,7 +475,7 @@ export async function createTransactionInTx(
       reviewNote: input.reviewNote ?? null,
       origin: input.origin ?? "manual",
       receiptId: input.receiptId ?? null,
-      recurringRuleId: extra.recurringRuleId ?? null,
+      recurringRuleId: extra.recurringRuleId ?? estimate?.ruleId ?? null,
     })
     .returning({ id: transactions.id })
   if (!created) throw new Error("Insert returned nothing")
@@ -464,7 +484,81 @@ export async function createTransactionInTx(
   if (input.receiptId) {
     await linkReceipt(tx, userId, input.receiptId, created.id)
   }
-  return { id: created.id, walletIds: [...new Set(walletByAccount.values())] }
+  return { id: created.id, walletIds: [...walletIds] }
+}
+
+const ESTIMATE_WINDOW_MS = 7 * 86_400_000
+
+/**
+ * The unconfirmed estimate a varying-amount recurring rule entered for this
+ * payee, within a week of `occurredAt` and in the same currency, if any.
+ * Counterparties belong to one user, so this only matches the user's own.
+ */
+async function pendingEstimate(
+  tx: Tx,
+  p: {
+    userId: string
+    kind: TransactionInput["kind"]
+    counterpartyId: string
+    accountId: string
+    occurredAt: Date
+  },
+): Promise<{ id: string; ruleId: string; walletIds: string[] } | null> {
+  if (p.kind !== "expense" && p.kind !== "income") return null
+  const [account] = await tx
+    .select({ assetId: accounts.assetId })
+    .from(accounts)
+    .where(eq(accounts.id, p.accountId))
+  if (!account) return null
+  const rows = await tx
+    .select({
+      id: transactions.id,
+      ruleId: recurringRules.id,
+      walletId: accounts.walletId,
+      assetId: accounts.assetId,
+      occurredAt: transactions.occurredAt,
+    })
+    .from(transactions)
+    .innerJoin(
+      recurringRules,
+      eq(recurringRules.id, transactions.recurringRuleId),
+    )
+    .innerJoin(postings, eq(postings.transactionId, transactions.id))
+    .innerJoin(accounts, eq(accounts.id, postings.accountId))
+    .where(
+      and(
+        eq(transactions.counterpartyId, p.counterpartyId),
+        eq(transactions.kind, p.kind),
+        eq(transactions.status, "needs_review"),
+        isNull(transactions.deletedAt),
+        eq(recurringRules.requireReview, true),
+        eq(recurringRules.userId, p.userId),
+        gte(
+          transactions.occurredAt,
+          new Date(p.occurredAt.getTime() - ESTIMATE_WINDOW_MS),
+        ),
+        lt(
+          transactions.occurredAt,
+          new Date(p.occurredAt.getTime() + ESTIMATE_WINDOW_MS),
+        ),
+      ),
+    )
+  const sameAsset = rows.filter((r) => r.assetId === account.assetId)
+  // The closest one in time.
+  sameAsset.sort(
+    (a, b) =>
+      Math.abs(a.occurredAt.getTime() - p.occurredAt.getTime()) -
+      Math.abs(b.occurredAt.getTime() - p.occurredAt.getTime()),
+  )
+  const pick = sameAsset[0]
+  if (!pick) return null
+  return {
+    id: pick.id,
+    ruleId: pick.ruleId,
+    walletIds: [
+      ...new Set(rows.filter((r) => r.id === pick.id).map((r) => r.walletId)),
+    ],
+  }
 }
 
 export async function createTransaction(
@@ -639,6 +733,31 @@ export async function updateTransaction(
   if (input.receiptId)
     publishToUser(userId, { type: "changed", scopes: ["receipts"] })
   return getTransaction(userId, transactionId)
+}
+
+/**
+ * Confirm a transaction with its real amount (a varying bill's estimate):
+ * the main amount changes, everything else stays, and it's no longer flagged.
+ */
+export async function confirmAmount(
+  userId: string,
+  transactionId: string,
+  amount: string,
+): Promise<Result<TransactionDto, AppError>> {
+  const current = await getTransaction(userId, transactionId)
+  if (current.isErr()) return err(current.error)
+  const dto = current.value
+  if (dto.kind !== "expense" && dto.kind !== "income")
+    return err(new ValidationError("Only expenses and income have one amount"))
+  const input = dtoToInput(dto)
+  // Line items would no longer add up to the new amount.
+  return updateTransaction(userId, transactionId, {
+    ...input,
+    amount,
+    lineItems: [],
+    status: "confirmed",
+    reviewNote: null,
+  })
 }
 
 /** Quick status flip (mark reviewed / flag) without resending everything. */
@@ -966,6 +1085,7 @@ export async function loadTransactionDtos(
         })),
       canEdit: legs.every((l) => canEdit(roles.get(l.walletId))),
       deleted: h.tx.deletedAt !== null,
+      recurringRuleId: h.tx.recurringRuleId,
     })
   }
   return ids.map((id) => byId.get(id)).filter((t): t is TransactionDto => !!t)

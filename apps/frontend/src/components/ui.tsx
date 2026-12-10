@@ -296,6 +296,50 @@ export function Chip({
   )
 }
 
+/** On/off row: a label (and a line of detail) with a switch on the right. */
+export function Switch({
+  checked,
+  onChange,
+  label,
+  detail,
+}: {
+  checked: boolean
+  onChange: (checked: boolean) => void
+  label: ReactNode
+  detail?: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="flex w-full items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2.5 text-left"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium">{label}</span>
+        {detail ? (
+          <span className="block text-[13px] text-muted">{detail}</span>
+        ) : null}
+      </span>
+      <span
+        aria-hidden
+        className={cx(
+          "relative h-6 w-10 shrink-0 rounded-full transition",
+          checked ? "bg-accent" : "bg-surface-2 ring-1 ring-line",
+        )}
+      >
+        <span
+          className={cx(
+            "absolute top-0.5 size-5 rounded-full bg-white shadow transition-all",
+            checked ? "left-[18px]" : "left-0.5",
+          )}
+        />
+      </span>
+    </button>
+  )
+}
+
 export function Card({
   className,
   children,
