@@ -53,7 +53,7 @@ Over plain HTTP everything works except installing the app, the share target, th
 
 ### HTTPS
 
-`tailscale serve --bg 3001` works if your control server issues certificates (Tailscale does; Headscale doesn't). Otherwise use the bundled Caddy proxy (compose profile `https`). It listens on `APP_BIND:443` (set `APP_BIND` to your Tailscale IP) and talks to the app over the compose network and gets a certificate in one of three ways (`TLS_MODE`):
+`tailscale serve --bg 3001` works if your control server issues certificates (Tailscale does; Headscale doesn't). Otherwise use the bundled Caddy proxy (compose profile `https`). It listens on `APP_BIND:443` (set `APP_BIND` to your Tailscale IP) and talks to the app over the compose network. It gets a certificate in one of three ways (`TLS_MODE`), and [docs/tailscale-https.md](docs/tailscale-https.md) walks through the whole setup:
 
 - `dns`: automatic Let's Encrypt certificates through the DNS-01 challenge. Caddy writes a temporary TXT record with your DNS provider's API, so nothing has to be reachable from the internet. The provider is configuration, not code: `DNS_PLUGIN` is any module from [caddy-dns](https://github.com/caddy-dns), `DNS_PROVIDER` its name, `DNS_API_TOKEN` a token that can edit the domain's records.
 - `internal`: Caddy's private CA. Install its root certificate on each device once.
