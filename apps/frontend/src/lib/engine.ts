@@ -79,6 +79,47 @@ const nativeFetch: OutboundFetch = async (url, init = {}) => {
   return new Response(body, { status: res.status, headers: res.headers })
 }
 
+/**
+ * Make IndexedDB write the database's saves to disk before reporting success.
+ * By default Chromium leaves that to the OS, which can hold the data in memory
+ * for many seconds: a crash, forced restart or flat battery in that window can
+ * leave IndexedDB pointing at value files that never reached the disk, and the
+ * whole database then fails to open ("Failed to read large IndexedDB value").
+ * PGlite's IndexedDB storage (Emscripten's IDBFS) doesn't expose the option,
+ * so it's added here for this database's read-write transactions only. The
+ * engine batches its saves (packages/core/src/db/client.ts), which keeps the
+ * cost down.
+ */
+function forceDurableWrites(dbName: string): void {
+  if (typeof IDBDatabase === "undefined") return
+  const proto = IDBDatabase.prototype as IDBDatabase & {
+    __finansiapDurable?: Set<string>
+  }
+  if (proto.__finansiapDurable) {
+    proto.__finansiapDurable.add(dbName)
+    return
+  }
+  const names = new Set([dbName])
+  proto.__finansiapDurable = names
+  const original = proto.transaction
+  proto.transaction = function (
+    this: IDBDatabase,
+    stores: string | string[],
+    mode?: IDBTransactionMode,
+    options?: IDBTransactionOptions,
+  ): IDBTransaction {
+    if (mode === "readwrite" && names.has(this.name)) {
+      return original.call(this, stores, mode, {
+        ...options,
+        durability: "strict",
+      })
+    }
+    return original.call(this, stores, mode, options)
+  }
+}
+
+const DATA_DIR = "idb://finansiap"
+
 let ready: Promise<void> | null = null
 
 export function startEngine(): Promise<void> {
@@ -86,8 +127,9 @@ export function startEngine(): Promise<void> {
     // Ask the browser not to evict the database under storage pressure.
     await navigator.storage?.persist?.().catch(() => false)
     if (Capacitor.isNativePlatform()) setOutboundFetch(nativeFetch)
+    forceDurableWrites(`/pglite/${DATA_DIR.slice("idb://".length)}`)
     const started = await startCore({
-      dataDir: "idb://finansiap",
+      dataDir: DATA_DIR,
       files: deviceFiles,
     })
     if (started.isErr()) {
