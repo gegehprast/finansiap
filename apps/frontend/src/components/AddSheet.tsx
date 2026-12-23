@@ -11,6 +11,11 @@ import { type FormEvent, type RefObject, useRef, useState } from "react"
 import { useUi } from "@/components/app-state"
 import { cx, Sheet, Spinner, useToast } from "@/components/ui"
 import { api, errorMessage, unwrap } from "@/lib/api"
+import {
+  canReadClipboard as canReadClipboardHere,
+  clipboardError,
+  readClipboard,
+} from "@/lib/clipboard"
 import { ScanCancelled } from "@/lib/crop"
 import { timeZone } from "@/lib/format"
 import {
@@ -109,24 +114,11 @@ export function AddSheet() {
     setText("")
   }
 
-  // One-tap paste needs the async clipboard, which browsers only expose over
-  // HTTPS. Over plain HTTP the field's own long-press Paste is the way in.
-  const canReadClipboard =
-    window.isSecureContext && typeof navigator.clipboard?.read === "function"
+  // Where one-tap paste can't work, the field's own long-press Paste is the way in.
+  const canReadClipboard = canReadClipboardHere()
   const pasteFromClipboard = async () => {
     try {
-      const items = await navigator.clipboard.read()
-      const files: File[] = []
-      let clipText = ""
-      for (const item of items) {
-        const imageType = item.types.find((t) => t.startsWith("image/"))
-        if (imageType) {
-          const blob = await item.getType(imageType)
-          files.push(new File([blob], "pasted.png", { type: imageType }))
-        } else if (item.types.includes("text/plain")) {
-          clipText += await (await item.getType("text/plain")).text()
-        }
-      }
+      const { files, text: clipText } = await readClipboard()
       if (files.length) return void scan.start({ files, source: "paste" })
       if (looksLikeReceiptText(clipText))
         return void scan.start({ text: clipText, source: "paste" })
@@ -134,13 +126,8 @@ export function AddSheet() {
       if (!flat) return toast.show("The clipboard is empty")
       if (field.current) field.current.textContent = flat
       setText(flat)
-    } catch {
-      toast.show(
-        "Couldn't read the clipboard. Allow it, or long-press the field and Paste.",
-        {
-          tone: "error",
-        },
-      )
+    } catch (e) {
+      toast.show(clipboardError(e), { tone: "error" })
     }
   }
 
@@ -319,7 +306,7 @@ function QuickField({
         onChange(e.currentTarget.innerText.replace(/\s+/g, " "))
       }}
       className={cx(
-        "min-h-13 w-full rounded-2xl border border-line bg-surface py-3 pl-4 text-[17px] leading-7 break-words outline-none empty:before:pointer-events-none empty:before:text-faint empty:before:content-[attr(data-placeholder)] focus:border-accent focus:ring-2 focus:ring-accent/20",
+        "min-h-13 w-full rounded-2xl border border-line bg-surface py-3 pl-4 text-[17px] leading-7 wrap-break-word outline-none empty:before:pointer-events-none empty:before:text-faint empty:before:content-[attr(data-placeholder)] focus:border-accent focus:ring-2 focus:ring-accent/20",
         twoButtons ? "pr-23" : "pr-13",
       )}
     />
