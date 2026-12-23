@@ -3,7 +3,7 @@ import "@core/routes"
 import { err, ok, type Result } from "@bunkit/result"
 import { handleRequest } from "@bunkit/server"
 import type { AppError } from "@core/core/errors"
-import { closeDatabase, initDatabase } from "@core/db/client"
+import { closeDatabase, flushDatabase, initDatabase } from "@core/db/client"
 import { seedAssets } from "@core/db/seed"
 import { startPriceRefresher, stopPriceRefresher } from "@core/services/prices"
 import {
@@ -74,6 +74,11 @@ export function localFetch(request: Request): Promise<Response> {
 /** The app came back to the foreground: enter anything that came due. */
 export function onResume(): void {
   void runDueRules()
+}
+
+/** The app is going to the background: save pending writes now. */
+export function onPause(): Promise<void> {
+  return flushDatabase()
 }
 
 export { type OutboundFetch, setOutboundFetch } from "@core/core/net"

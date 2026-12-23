@@ -4,6 +4,7 @@ import { Directory, Filesystem } from "@capacitor/filesystem"
 import {
   localFetch,
   type OutboundFetch,
+  onPause,
   onResume,
   setOutboundFetch,
   startCore,
@@ -95,9 +96,11 @@ export function startEngine(): Promise<void> {
     }
     if (Capacitor.isNativePlatform()) {
       void CapacitorApp.addListener("resume", onResume)
+      void CapacitorApp.addListener("pause", () => void onPause())
     } else {
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible") onResume()
+        else void onPause()
       })
     }
   })()
