@@ -1,9 +1,9 @@
-import { Capacitor } from "@capacitor/core"
+import { Capacitor, registerPlugin } from "@capacitor/core"
 import { Directory, Filesystem } from "@capacitor/filesystem"
 import { Share } from "@capacitor/share"
 import { toBase64 } from "@core/services/storage"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Download, ShieldAlert, Upload } from "lucide-react"
+import { Download, Share2, ShieldAlert, Upload } from "lucide-react"
 import { type FormEvent, useEffect, useRef, useState } from "react"
 import {
   Button,
@@ -239,7 +239,28 @@ interface ImportResult {
   files: number
 }
 
-async function saveOrShare(blob: Blob, name: string): Promise<void> {
+type ExportMode = "save" | "share"
+
+// Implemented in android/app/src/main/java/app/finansiap/FileSaverPlugin.java.
+const FileSaver = registerPlugin<{
+  save(options: {
+    source: string
+    name: string
+    mimeType?: string
+  }): Promise<{ saved: boolean; name?: string | null }>
+}>("FileSaver")
+
+/**
+ * Hands a backup to the user. In the app it's written to the cache first, then
+ * either saved where the user picks (Android's Save-as dialog) or shared
+ * (Drive, email, another app…). In a browser it's a download.
+ * Returns the saved file's name, or null if nothing was saved.
+ */
+async function exportFile(
+  blob: Blob,
+  name: string,
+  mode: ExportMode,
+): Promise<string | null> {
   if (Capacitor.isNativePlatform()) {
     const data = toBase64(new Uint8Array(await blob.arrayBuffer()))
     const file = await Filesystem.writeFile({
@@ -247,9 +268,17 @@ async function saveOrShare(blob: Blob, name: string): Promise<void> {
       data,
       directory: Directory.Cache,
     })
-    // The share sheet offers Drive, Files, email, another app…
+    if (mode === "save") {
+      const result = await FileSaver.save({
+        source: file.uri,
+        name,
+        mimeType: blob.type || "application/zip",
+      })
+      await Filesystem.deleteFile({ path: name, directory: Directory.Cache })
+      return result.saved ? (result.name ?? name) : null
+    }
     await Share.share({ title: name, files: [file.uri] })
-    return
+    return null
   }
   const url = URL.createObjectURL(blob)
   const a = document.createElement("a")
@@ -257,17 +286,19 @@ async function saveOrShare(blob: Blob, name: string): Promise<void> {
   a.download = name
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  return name
 }
 
 export function BackupPage() {
   const qc = useQueryClient()
   const toast = useToast()
-  const [busy, setBusy] = useState<"export" | "import" | null>(null)
+  const [busy, setBusy] = useState<ExportMode | "import" | null>(null)
   const [done, setDone] = useState<ImportResult | null>(null)
   const picker = useRef<HTMLInputElement>(null)
+  const native = Capacitor.isNativePlatform()
 
-  const exportBackup = async () => {
-    setBusy("export")
+  const exportBackup = async (mode: ExportMode) => {
+    setBusy(mode)
     try {
       const res = await appFetch("/api/backup")
       if (!res.ok) throw new Error("Couldn't make the backup")
@@ -275,7 +306,8 @@ export function BackupPage() {
         /filename="([^"]+)"/.exec(
           res.headers.get("content-disposition") ?? "",
         )?.[1] ?? "finansiap-backup.zip"
-      await saveOrShare(await res.blob(), name)
+      const saved = await exportFile(await res.blob(), name, mode)
+      if (saved && native) toast.show(`Saved ${saved}`)
     } catch (e) {
       // Closing the share sheet isn't an error.
       if (!/cancel/i.test(String(e)))
@@ -319,15 +351,29 @@ export function BackupPage() {
           budgets, recurring rules, merchants and receipt photos. Keep it
           somewhere safe (Drive, a computer), since the app has no other copy.
         </p>
-        <Button
-          variant="primary"
-          className="w-full"
-          loading={busy === "export"}
-          disabled={!!busy}
-          onClick={() => void exportBackup()}
-        >
-          <Download className="size-4" /> Export backup
-        </Button>
+        <div className="flex gap-2">
+          <Button
+            variant="primary"
+            className="flex-1"
+            loading={busy === "save"}
+            disabled={!!busy}
+            onClick={() => void exportBackup("save")}
+          >
+            <Download className="size-4" />{" "}
+            {native ? "Save to phone" : "Export backup"}
+          </Button>
+          {native ? (
+            <Button
+              variant="secondary"
+              className="flex-1"
+              loading={busy === "share"}
+              disabled={!!busy}
+              onClick={() => void exportBackup("share")}
+            >
+              <Share2 className="size-4" /> Share
+            </Button>
+          ) : null}
+        </div>
       </Card>
 
       <Card className="space-y-3 p-4">
