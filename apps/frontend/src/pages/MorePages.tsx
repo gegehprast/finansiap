@@ -1,15 +1,13 @@
 import { ASSET_KINDS } from "@finansiap/shared"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQueryClient } from "@tanstack/react-query"
 import {
   ArchiveRestore,
   ArrowLeft,
   Bot,
   ChevronRight,
   Coins,
-  Copy,
+  DatabaseBackup,
   FolderTree,
-  KeyRound,
-  LogOut,
   Pencil,
   PieChart,
   PiggyBank,
@@ -18,7 +16,6 @@ import {
   Store,
   Trash2,
   UserCog,
-  Users,
 } from "lucide-react"
 import { type FormEvent, type ReactNode, useState } from "react"
 import { Link } from "wouter"
@@ -47,7 +44,6 @@ import {
   errorMessage,
   type Recurring,
   type RecurringTemplate,
-  setToken,
   unwrap,
 } from "@/lib/api"
 import { money, relativeTime } from "@/lib/format"
@@ -112,12 +108,11 @@ export function MorePage() {
   const me = useMe()
   const status = useInferenceStatus()
   const suggestions = useRecurringSuggestions()
-  const qc = useQueryClient()
   return (
     <div className="space-y-5">
       <div className="pt-2">
         <h1 className="text-2xl font-semibold">More</h1>
-        <p className="text-sm text-muted">{me.data?.email}</p>
+        <p className="text-sm text-muted">Everything stays on this phone</p>
       </div>
       <Card>
         <ul className="divide-y divide-line">
@@ -158,32 +153,26 @@ export function MorePage() {
             label="Recently deleted"
           />
           <Row
-            href="/more/model"
+            href="/more/scanner"
             icon={<Bot />}
-            label="Local model"
+            label="Scanner"
             detail={
               status.data
-                ? status.data.reachable && status.data.modelAvailable
-                  ? "online"
-                  : "offline"
+                ? !status.data.configured
+                  ? "not set up"
+                  : status.data.reachable && status.data.modelAvailable
+                    ? "online"
+                    : "offline"
                 : undefined
             }
           />
-          {me.data?.role === "admin" ? (
-            <Row href="/more/admin" icon={<Users />} label="Users & invites" />
-          ) : null}
+          <Row
+            href="/more/backup"
+            icon={<DatabaseBackup />}
+            label="Backup & move"
+          />
         </ul>
       </Card>
-      <Button
-        variant="ghost"
-        className="w-full text-neg"
-        onClick={() => {
-          setToken(null)
-          qc.clear()
-        }}
-      >
-        <LogOut className="size-4" /> Sign out
-      </Button>
     </div>
   )
 }
@@ -198,25 +187,6 @@ export function ProfilePage() {
   const update = useUpdateMe()
   const toast = useToast()
   const [name, setName] = useState<string | null>(null)
-  const [current, setCurrent] = useState("")
-  const [next, setNext] = useState("")
-  const [busy, setBusy] = useState(false)
-
-  const changePassword = async (e: FormEvent) => {
-    e.preventDefault()
-    setBusy(true)
-    try {
-      unwrap(await api.POST("/auth/password", { body: { current, next } }))
-      setCurrent("")
-      setNext("")
-      toast.show("Password changed")
-    } catch (err) {
-      toast.show(errorMessage(err), { tone: "error" })
-    } finally {
-      setBusy(false)
-    }
-  }
-
   if (!me.data) return <Spinner />
   return (
     <div className="space-y-5">
@@ -249,33 +219,6 @@ export function ProfilePage() {
             ))}
           </Select>
         </Field>
-      </Card>
-      <Card className="p-4">
-        <h2 className="mb-3 flex items-center gap-2 font-semibold">
-          <KeyRound className="size-4" /> Change password
-        </h2>
-        <form onSubmit={changePassword} className="space-y-3">
-          <Input
-            type="password"
-            placeholder="Current password"
-            value={current}
-            onChange={(e) => setCurrent(e.target.value)}
-            autoComplete="current-password"
-            required
-          />
-          <Input
-            type="password"
-            placeholder="New password (8+ characters)"
-            value={next}
-            onChange={(e) => setNext(e.target.value)}
-            autoComplete="new-password"
-            minLength={8}
-            required
-          />
-          <Button type="submit" className="w-full" loading={busy}>
-            Change password
-          </Button>
-        </form>
       </Card>
     </div>
   )
@@ -1249,194 +1192,6 @@ export function ScansPage() {
           <Empty title="No scans yet" />
         )}
       </Card>
-    </div>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Local model
-// ---------------------------------------------------------------------------
-
-export function ModelPage() {
-  const status = useInferenceStatus()
-  const s = status.data
-  return (
-    <div className="space-y-5">
-      <Back title="Local model" />
-      <Card className="space-y-2 p-4 text-sm">
-        {!s ? (
-          <Spinner />
-        ) : (
-          <>
-            <p className="flex items-center gap-2">
-              <span
-                className={cx(
-                  "size-2.5 rounded-full",
-                  s.reachable && s.modelAvailable ? "bg-pos" : "bg-neg",
-                )}
-              />
-              {s.reachable
-                ? s.modelAvailable
-                  ? "Ready"
-                  : `Ollama is up, but ${s.model} isn't pulled`
-                : "Can't reach Ollama"}
-            </p>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-              <dt className="text-muted">Model</dt>
-              <dd className="font-mono text-[13px]">{s.model}</dd>
-              <dt className="text-muted">Ollama</dt>
-              <dd className="font-mono text-[13px] break-all">{s.url}</dd>
-              <dt className="text-muted">Queue</dt>
-              <dd>{s.queueLength} waiting</dd>
-            </dl>
-            {s.error ? <p className="text-neg">{s.error}</p> : null}
-            {s.reachable && !s.modelAvailable ? (
-              <p className="text-muted">
-                Run{" "}
-                <code className="rounded bg-surface-2 px-1">
-                  ollama pull {s.model}
-                </code>{" "}
-                on the host. Installed: {s.models.join(", ") || "none"}.
-              </p>
-            ) : null}
-          </>
-        )}
-        <Button
-          size="sm"
-          className="mt-2"
-          onClick={() => void status.refetch()}
-          loading={status.isFetching}
-        >
-          Check again
-        </Button>
-      </Card>
-      <p className="px-1 text-[13px] text-faint">
-        Scans are read by a model running on your own machine. Images and text
-        never leave your network.
-      </p>
-    </div>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Admin
-// ---------------------------------------------------------------------------
-
-export function AdminPage() {
-  const qc = useQueryClient()
-  const toast = useToast()
-  const users = useQuery({
-    queryKey: ["admin-users"],
-    queryFn: async () => unwrap(await api.GET("/api/admin/users")),
-  })
-  const invites = useQuery({
-    queryKey: ["admin-invites"],
-    queryFn: async () => unwrap(await api.GET("/api/admin/invites")),
-  })
-  const [note, setNote] = useState("")
-
-  const create = async () => {
-    try {
-      const invite = unwrap(
-        await api.POST("/api/admin/invites", {
-          body: { note: note || undefined },
-        }),
-      )
-      setNote("")
-      void qc.invalidateQueries({ queryKey: ["admin-invites"] })
-      await copyLink(invite.code)
-    } catch (err) {
-      toast.show(errorMessage(err), { tone: "error" })
-    }
-  }
-  const copyLink = async (code: string) => {
-    const link = `${location.origin}/?invite=${encodeURIComponent(code)}`
-    try {
-      await navigator.clipboard.writeText(link)
-      toast.show("Invite link copied")
-    } catch {
-      toast.show(link, { duration: 15000 })
-    }
-  }
-  const remove = async (id: string) => {
-    unwrap(
-      await api.DELETE("/api/admin/invites/{id}", { params: { path: { id } } }),
-    )
-    void qc.invalidateQueries({ queryKey: ["admin-invites"] })
-  }
-
-  return (
-    <div className="space-y-5">
-      <Back title="Users & invites" />
-      <Card>
-        <ul className="divide-y divide-line">
-          {users.data?.map((u) => (
-            <li key={u.id} className="px-4 py-2.5">
-              <p className="font-medium">{u.name ?? u.email}</p>
-              <p className="text-[13px] text-muted">
-                {u.email} · {u.role}
-              </p>
-            </li>
-          ))}
-        </ul>
-      </Card>
-      <Card className="p-4">
-        <h2 className="mb-2 font-semibold">Invite someone</h2>
-        <div className="flex gap-2">
-          <Input
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Who is it for? (optional)"
-          />
-          <Button variant="primary" onClick={() => void create()}>
-            Create
-          </Button>
-        </div>
-        <p className="mt-2 text-[13px] text-faint">
-          Links expire after 7 days and work once.
-        </p>
-      </Card>
-      {invites.data?.length ? (
-        <Card>
-          <ul className="divide-y divide-line">
-            {invites.data.map((i) => {
-              const expired = new Date(i.expiresAt) < new Date()
-              return (
-                <li key={i.id} className="flex items-center gap-2 px-4 py-2.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">{i.note ?? "Invite"}</p>
-                    <p className="text-[13px] text-muted">
-                      {i.usedAt
-                        ? `used by ${i.usedByEmail ?? "someone"}`
-                        : expired
-                          ? "expired"
-                          : `expires ${new Date(i.expiresAt).toLocaleDateString()}`}
-                    </p>
-                  </div>
-                  {!i.usedAt && !expired ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => void copyLink(i.code)}
-                      aria-label="Copy link"
-                    >
-                      <Copy className="size-4" />
-                    </Button>
-                  ) : null}
-                  <button
-                    type="button"
-                    aria-label="Delete invite"
-                    onClick={() => void remove(i.id)}
-                    className="p-1 text-faint hover:text-neg"
-                  >
-                    <Trash2 className="size-4" />
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        </Card>
-      ) : null}
     </div>
   )
 }

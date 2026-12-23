@@ -10,6 +10,13 @@
         "typecheck": "tsc -p tsconfig.app.json --noEmit"
     },
     "dependencies": {
+        "@capacitor/android": "9.2.1",
+        "@capacitor/app": "9.0.3",
+        "@capacitor/core": "9.2.1",
+        "@capacitor/filesystem": "9.0.0",
+        "@capacitor/share": "9.0.3",
+        "@finansiap/core": "workspace:*",
+        "@finansiap/shared": "workspace:*",
         "@tailwindcss/vite": "catalog:",
         "@tanstack/react-query": "catalog:",
         "lucide-react": "^1.77.0",
@@ -18,10 +25,10 @@
         "react": "catalog:",
         "react-dom": "catalog:",
         "tailwindcss": "catalog:",
-        "wouter": "^3.13.0",
-        "@finansiap/shared": "workspace:*"
+        "wouter": "^3.13.0"
     },
     "devDependencies": {
+        "@capacitor/cli": "9.2.1",
         "@types/node": "catalog:",
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",

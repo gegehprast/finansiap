@@ -1,59 +1,14 @@
 import createClient from "openapi-fetch"
 import type { components, operations, paths } from "@/generated/openapi"
+import { ENGINE_ORIGIN, engineFetch } from "@/lib/engine"
 
 /**
- * Typed API client. Same origin in production (backend serves the app) and
- * via the Vite proxy in development.
+ * Typed API client. Requests never leave the device: engineFetch hands
+ * them to the in-app engine (packages/core).
  */
-export const api = createClient<paths>({ baseUrl: "" })
-
-const TOKEN_KEY = "fa.token"
-let token: string | null = readToken()
-
-function readToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_KEY)
-  } catch {
-    return null
-  }
-}
-
-export function getToken(): string | null {
-  return token
-}
-
-export function setToken(next: string | null): void {
-  token = next
-  try {
-    if (next) localStorage.setItem(TOKEN_KEY, next)
-    else localStorage.removeItem(TOKEN_KEY)
-  } catch {
-    // private mode: keep in memory only
-  }
-  for (const fn of tokenListeners) fn(next)
-}
-
-const tokenListeners = new Set<(t: string | null) => void>()
-export function onTokenChange(fn: (t: string | null) => void): () => void {
-  tokenListeners.add(fn)
-  return () => tokenListeners.delete(fn)
-}
-
-api.use({
-  onRequest({ request }) {
-    if (token) request.headers.set("Authorization", `Bearer ${token}`)
-    return request
-  },
-  onResponse({ response }) {
-    if (
-      response.status === 401 &&
-      token &&
-      !response.url.includes("/auth/login")
-    ) {
-      setToken(null)
-    }
-    return response
-  },
+export const api = createClient<paths>({
+  baseUrl: ENGINE_ORIGIN,
+  fetch: engineFetch,
 })
 
 export class ApiError extends Error {
@@ -109,23 +64,19 @@ export function unwrap<T>(result: {
   return result.data as T
 }
 
-/** Raw fetch with auth (for multipart uploads, blobs and CSV). */
-export async function authFetch(
+/** Raw request to the engine (multipart uploads, blobs, CSV). */
+export function appFetch(
   path: string,
   init: RequestInit = {},
 ): Promise<Response> {
-  const headers = new Headers(init.headers)
-  if (token) headers.set("Authorization", `Bearer ${token}`)
-  const res = await fetch(path, { ...init, headers })
-  if (res.status === 401 && token) setToken(null)
-  return res
+  return engineFetch(new Request(ENGINE_ORIGIN + path, init))
 }
 
-export async function authJson<T>(
+export async function appJson<T>(
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
-  const res = await authFetch(path, init)
+  const res = await appFetch(path, init)
   const body = (await res.json().catch(() => ({}))) as T & ErrorBody
   if (!res.ok) {
     throw new ApiError(
@@ -169,5 +120,4 @@ export type Receipt = S["Receipt"]
 export type Draft = S["ReceiptDraft"]
 export type DraftTx = Draft["transactions"][number]
 export type DraftBalance = Draft["balances"][number]
-export type Invite = S["Invite"]
 export type TxKind = TransactionInput["kind"]

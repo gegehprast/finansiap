@@ -8,9 +8,8 @@ import {
 import { useToast } from "@/components/ui"
 import {
   api,
-  authJson,
+  appJson,
   type Category,
-  getToken,
   type NetWorthRange,
   type Receipt,
   type TransactionInput,
@@ -28,7 +27,6 @@ export function useMe() {
   return useQuery({
     queryKey: ["me"],
     queryFn: async () => unwrap(await api.GET("/auth/me")),
-    enabled: !!getToken(),
     staleTime: 60_000,
   })
 }
@@ -565,7 +563,7 @@ export async function saveCorrections(
 ) {
   if (Object.keys(corrections).length === 0) return
   try {
-    await authJson(`/api/receipts/${id}/corrections`, {
+    await appJson(`/api/receipts/${id}/corrections`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ corrections }),

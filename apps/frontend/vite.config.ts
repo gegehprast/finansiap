@@ -3,28 +3,22 @@ import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 
-const backend = process.env.BACKEND_URL ?? "http://localhost:3001"
-
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
-    alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
-  },
-  server: {
-    host: true,
-    // Allow opening the dev server through `tailscale serve` (*.ts.net).
-    allowedHosts: [".ts.net", "localhost"],
-    proxy: {
-      "/api": backend,
-      "/auth": backend,
-      "/docs": backend,
-      "/openapi.json": backend,
-      "/ws": { target: backend.replace(/^http/, "ws"), ws: true },
+    alias: {
+      "@core": fileURLToPath(
+        new URL("../../packages/core/src", import.meta.url),
+      ),
+      "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
+  // PGlite ships its own WebAssembly and data files; don't pre-bundle it.
+  optimizeDeps: { exclude: ["@electric-sql/pglite"] },
+  server: { host: true },
   build: {
     target: "es2022",
-    chunkSizeWarningLimit: 900,
+    chunkSizeWarningLimit: 4000,
   },
 })

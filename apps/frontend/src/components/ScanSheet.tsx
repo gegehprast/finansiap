@@ -13,7 +13,7 @@ import { ReceiptImage } from "@/components/ReceiptImage"
 import { initialFromDraft, TxForm } from "@/components/TxForm"
 import { Button, cx, Select, Sheet, Spinner, useToast } from "@/components/ui"
 import {
-  authJson,
+  appJson,
   type Draft,
   errorMessage,
   type Receipt,
@@ -783,7 +783,7 @@ function BalanceReview({
     }
     setBusy(true)
     try {
-      const res = await authJson<{ adjusted: number }>(
+      const res = await appJson<{ adjusted: number }>(
         `/api/receipts/${receipt.id}/apply-balances`,
         {
           method: "POST",

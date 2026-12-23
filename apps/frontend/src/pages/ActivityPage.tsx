@@ -12,7 +12,7 @@ import {
   Spinner,
   useToast,
 } from "@/components/ui"
-import { authFetch, errorMessage } from "@/lib/api"
+import { appFetch, errorMessage } from "@/lib/api"
 import {
   type TxFilter,
   useCategories,
@@ -77,7 +77,7 @@ export function ActivityPage() {
       const qs = new URLSearchParams(
         Object.entries(filter).filter(([, v]) => v) as Array<[string, string]>,
       )
-      const res = await authFetch(`/api/export/transactions.csv?${qs}`)
+      const res = await appFetch(`/api/export/transactions.csv?${qs}`)
       if (!res.ok) throw new Error("Export failed")
       const url = URL.createObjectURL(await res.blob())
       const a = document.createElement("a")

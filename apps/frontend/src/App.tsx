@@ -9,21 +9,20 @@ import { EditorSheet } from "@/components/EditorSheet"
 import { ScanSheet } from "@/components/ScanSheet"
 import { TxDetailSheet } from "@/components/TxDetailSheet"
 import { cx, Spinner, ToastProvider, useToast } from "@/components/ui"
-import { getToken, onTokenChange } from "@/lib/api"
+import { errorMessage } from "@/lib/api"
+import { startEngine } from "@/lib/engine"
 import { useMe, useWallets } from "@/lib/queries"
 import { onReceiptEvent, startRealtime } from "@/lib/realtime"
 import { extractTransfer, looksLikeReceiptText } from "@/lib/scan"
 import { ActivityPage } from "@/pages/ActivityPage"
-import { AuthPage } from "@/pages/AuthPage"
+import { BackupPage, ScannerPage } from "@/pages/DevicePages"
 import { HomePage } from "@/pages/HomePage"
 import { MerchantsPage } from "@/pages/MerchantsPage"
 import {
-  AdminPage,
   AssetsPage,
   BudgetsPage,
   CategoriesPage,
   DeletedPage,
-  ModelPage,
   MorePage,
   ProfilePage,
   RecurringPage,
@@ -34,16 +33,36 @@ import { WalletDetailPage } from "@/pages/WalletDetailPage"
 import { WalletsPage } from "@/pages/WalletsPage"
 
 export default function App() {
-  const [token, setTokenState] = useState(getToken())
-  useEffect(() => onTokenChange(setTokenState), [])
+  const [engine, setEngine] = useState<"starting" | "ready" | Error>("starting")
+  useEffect(() => {
+    startEngine().then(
+      () => setEngine("ready"),
+      (e: unknown) =>
+        setEngine(e instanceof Error ? e : new Error(errorMessage(e))),
+    )
+  }, [])
   return (
     <ToastProvider>
-      {token ? (
+      {engine === "ready" ? (
         <UiProvider>
           <Shell />
         </UiProvider>
+      ) : engine === "starting" ? (
+        <div className="flex min-h-dvh items-center justify-center">
+          <Spinner className="size-6 text-accent" />
+        </div>
       ) : (
-        <AuthPage />
+        <div className="flex min-h-dvh flex-col items-center justify-center gap-2 p-6 text-center">
+          <h1 className="text-lg font-semibold">Couldn't open your data</h1>
+          <p className="text-sm text-muted">{engine.message}</p>
+          <button
+            type="button"
+            className="mt-2 text-sm font-medium text-accent"
+            onClick={() => location.reload()}
+          >
+            Try again
+          </button>
+        </div>
       )}
     </ToastProvider>
   )
@@ -55,7 +74,6 @@ function Shell() {
   useEffect(() => startRealtime(qc), [qc])
   useScanNotifications()
   useGlobalPasteAndDrop()
-  useSharedFiles()
   useShortcuts()
 
   if (me.isLoading) {
@@ -85,8 +103,8 @@ function Shell() {
           <Route path="/more/assets" component={AssetsPage} />
           <Route path="/more/scans" component={ScansPage} />
           <Route path="/more/deleted" component={DeletedPage} />
-          <Route path="/more/model" component={ModelPage} />
-          <Route path="/more/admin" component={AdminPage} />
+          <Route path="/more/scanner" component={ScannerPage} />
+          <Route path="/more/backup" component={BackupPage} />
           <Route>
             <Redirect to="/" />
           </Route>
@@ -330,45 +348,6 @@ function DropOverlay() {
 }
 
 /** Files shared into the PWA (Web Share Target) are parked by the service worker. */
-function useSharedFiles() {
-  const scan = useStartScan()
-  const [, navigate] = useLocation()
-  const done = useRef(false)
-  useEffect(() => {
-    if (done.current || !new URLSearchParams(location.search).has("shared"))
-      return
-    done.current = true
-    navigate("/", { replace: true })
-    void (async () => {
-      try {
-        const cache = await caches.open("fa-share-target")
-        const keys = await cache.keys()
-        const files: File[] = []
-        let text = ""
-        for (const req of keys) {
-          const res = await cache.match(req)
-          if (!res) continue
-          const name = decodeURIComponent(
-            new URL(req.url).pathname.split("/").pop() ?? "shared",
-          )
-          if (name === "text") text = await res.text()
-          else
-            files.push(
-              new File([await res.blob()], name, {
-                type: res.headers.get("content-type") ?? "",
-              }),
-            )
-          await cache.delete(req)
-        }
-        if (files.length || text.trim())
-          await scan.start({ files, text, source: "share" })
-      } catch {
-        // nothing shared / caches unavailable
-      }
-    })()
-  }, [scan, navigate])
-}
-
 function useShortcuts() {
   const ui = useUi()
   const [, navigate] = useLocation()

@@ -17,7 +17,7 @@ const commands = [
     name: "Typecheck @bunkit/server",
     cmd: "bun run server:typecheck",
   },
-  { name: "Typecheck Backend", cmd: "bun run backend:typecheck" },
+  { name: "Typecheck engine", cmd: "bun run core:typecheck" },
   { name: "Typecheck Frontend", cmd: "bun run frontend:typecheck" },
 ]
 

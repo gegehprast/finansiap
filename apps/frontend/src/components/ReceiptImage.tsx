@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { ImageViewer } from "@/components/ImageViewer"
 import { cx } from "@/components/ui"
-import { authFetch } from "@/lib/api"
+import { appFetch } from "@/lib/api"
 
 /** Auth-protected receipt page image (fetched as a blob). Tap to open full screen and zoom. */
 export function ReceiptImage({
@@ -25,7 +25,7 @@ export function ReceiptImage({
   useEffect(() => {
     let revoked = false
     let objectUrl: string | null = null
-    void authFetch(
+    void appFetch(
       `/api/receipts/${receiptId}/pages/${page}${version ? `?v=${version}` : ""}`,
     ).then(async (res) => {
       if (revoked) return

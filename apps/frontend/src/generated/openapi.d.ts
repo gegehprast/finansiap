@@ -4,137 +4,6 @@
  */
 
 export interface paths {
-    "/api/health": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Health check
-         * @description Returns the health status of the API
-         */
-        get: operations["healthCheck"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/openapi.json": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get OpenAPI specification
-         * @description Returns the OpenAPI 3.1 specification for this API
-         */
-        get: operations["getOpenApiSpec"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/docs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * API documentation
-         * @description Interactive API documentation using Swagger UI
-         */
-        get: operations["getApiDocs"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/openapi/refresh": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Refresh OpenAPI cache
-         * @description Clears the OpenAPI spec cache and regenerates it (development only)
-         */
-        post: operations["refreshOpenApiSpec"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Registration status */
-        get: operations["authStatus"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/register": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Register */
-        post: operations["register"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/login": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Login */
-        post: operations["login"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/auth/me": {
         parameters: {
             query?: never;
@@ -142,7 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Current user */
+        /** The device's user */
         get: operations["me"];
         put?: never;
         post?: never;
@@ -153,7 +22,25 @@ export interface paths {
         patch: operations["updateMe"];
         trace?: never;
     };
-    "/auth/password": {
+    "/api/settings/scanner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The scanner endpoint (null when not set up) */
+        get: operations["getScanner"];
+        /** Set the scanner endpoint, or null to remove it */
+        put: operations["setScanner"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/scanner/test": {
         parameters: {
             query?: never;
             header?: never;
@@ -162,33 +49,32 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change password */
-        post: operations["changePassword"];
+        /** Check an endpoint before saving it */
+        post: operations["testScanner"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/admin/invites": {
+    "/api/backup": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** List invites */
-        get: operations["listInvites"];
+        /** Everything on this device, as a .zip */
+        get: operations["exportBackup"];
         put?: never;
-        /** Create invite */
-        post: operations["createInvite"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/admin/invites/{id}": {
+    "/api/backup/import": {
         parameters: {
             query?: never;
             header?: never;
@@ -197,25 +83,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post?: never;
-        /** Delete invite */
-        delete: operations["deleteInvite"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/admin/users": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List users */
-        get: operations["listUsers"];
-        put?: never;
-        post?: never;
+        /** Replace everything on this device with a backup (multipart) */
+        post: operations["importBackup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -291,41 +160,6 @@ export interface paths {
         head?: never;
         /** Archive / unarchive an account */
         patch: operations["updateAccount"];
-        trace?: never;
-    };
-    "/api/wallets/{id}/members": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Who can see this wallet */
-        get: operations["listWalletMembers"];
-        put?: never;
-        /** Share wallet with a user */
-        post: operations["shareWallet"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/wallets/{id}/members/{userId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Remove member / leave wallet */
-        delete: operations["removeWalletMember"];
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/assets": {
@@ -924,7 +758,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Local model status */
+        /** Scanner status */
         get: operations["inferenceStatus"];
         put?: never;
         post?: never;
@@ -990,6 +824,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ScannerSettings: {
+            /** Format: uri */
+            url: string;
+            model: string;
+            apiKey?: string | null;
+        };
         CreateWalletInput: {
             name: string;
             /** @enum {string} */
@@ -1125,25 +965,6 @@ export interface components {
             categoryId?: string | null;
             accountId?: string | null;
         };
-        /**
-         * Health Check Response
-         * @description Health check response indicating service status
-         */
-        HealthResponse: {
-            /**
-             * @example ok
-             * @constant
-             */
-            status: "ok";
-            /** @example 2026-12-10T16:58:43.055Z */
-            timestamp: string;
-            /** @example 123.456 */
-            uptime: number;
-        };
-        AuthResponse: {
-            user: components["schemas"]["User"];
-            token: string;
-        };
         User: {
             id: string;
             email: string;
@@ -1153,14 +974,15 @@ export interface components {
             displayCurrency: string;
             createdAt: string;
         };
-        Invite: {
-            id: string;
-            code: string;
-            note: string | null;
-            expiresAt: string;
-            usedAt: string | null;
-            usedByEmail: string | null;
-            createdAt: string;
+        InferenceStatus: {
+            configured: boolean;
+            provider: ("ollama" | "openai") | null;
+            reachable: boolean;
+            url: string | null;
+            model: string | null;
+            modelAvailable: boolean;
+            models: string[];
+            error: string | null;
         };
         Wallet: {
             id: string;
@@ -1515,6 +1337,12 @@ export interface components {
             /** @description Internal error details (for debugging) */
             details?: string;
         };
+        ScannerSettingsOutput: {
+            /** Format: uri */
+            url: string;
+            model: string;
+            apiKey?: string | null;
+        };
         ErrorResponse: {
             /** @description Error message */
             message: string;
@@ -1559,310 +1387,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    healthCheck: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 200 response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HealthResponse"];
-                };
-            };
-            /** @description Internal Server Error - Unexpected server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "message": "Internal server error",
-                     *       "code": "INTERNAL_ERROR",
-                     *       "details": "Stack trace or error details for debugging"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["InternalServerErrorResponse"];
-                };
-            };
-        };
-    };
-    getOpenApiSpec: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Internal Server Error - Unexpected server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "message": "Internal server error",
-                     *       "code": "INTERNAL_ERROR",
-                     *       "details": "Stack trace or error details for debugging"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["InternalServerErrorResponse"];
-                };
-            };
-        };
-    };
-    getApiDocs: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Internal Server Error - Unexpected server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "message": "Internal server error",
-                     *       "code": "INTERNAL_ERROR",
-                     *       "details": "Stack trace or error details for debugging"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["InternalServerErrorResponse"];
-                };
-            };
-        };
-    };
-    refreshOpenApiSpec: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 200 response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        message: string;
-                    };
-                };
-            };
-            /** @description Internal Server Error - Unexpected server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "message": "Internal server error",
-                     *       "code": "INTERNAL_ERROR",
-                     *       "details": "Stack trace or error details for debugging"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["InternalServerErrorResponse"];
-                };
-            };
-        };
-    };
-    authStatus: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 200 response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        hasUsers: boolean;
-                        signupOpen: boolean;
-                    };
-                };
-            };
-            /** @description Internal Server Error - Unexpected server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "message": "Internal server error",
-                     *       "code": "INTERNAL_ERROR",
-                     *       "details": "Stack trace or error details for debugging"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["InternalServerErrorResponse"];
-                };
-            };
-        };
-    };
-    register: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** Format: email */
-                    email: string;
-                    password: string;
-                    name?: string;
-                    inviteCode?: string;
-                    displayCurrency?: string;
-                };
-            };
-        };
-        responses: {
-            /** @description 200 response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AuthResponse"];
-                };
-            };
-            /** @description Bad Request - Invalid input or validation failed */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "message": "Validation failed",
-                     *       "code": "BAD_REQUEST",
-                     *       "details": [
-                     *         {
-                     *           "path": [
-                     *             "email"
-                     *           ],
-                     *           "message": "Invalid email format"
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["BadRequestErrorResponse"];
-                };
-            };
-            /** @description Internal Server Error - Unexpected server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "message": "Internal server error",
-                     *       "code": "INTERNAL_ERROR",
-                     *       "details": "Stack trace or error details for debugging"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["InternalServerErrorResponse"];
-                };
-            };
-        };
-    };
-    login: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** Format: email */
-                    email: string;
-                    password: string;
-                };
-            };
-        };
-        responses: {
-            /** @description 200 response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AuthResponse"];
-                };
-            };
-            /** @description Bad Request - Invalid input or validation failed */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "message": "Validation failed",
-                     *       "code": "BAD_REQUEST",
-                     *       "details": [
-                     *         {
-                     *           "path": [
-                     *             "email"
-                     *           ],
-                     *           "message": "Invalid email format"
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["BadRequestErrorResponse"];
-                };
-            };
-            /** @description Internal Server Error - Unexpected server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "message": "Internal server error",
-                     *       "code": "INTERNAL_ERROR",
-                     *       "details": "Stack trace or error details for debugging"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["InternalServerErrorResponse"];
-                };
-            };
-        };
-    };
     me: {
         parameters: {
             query?: never;
@@ -1995,7 +1519,58 @@ export interface operations {
             };
         };
     };
-    changePassword: {
+    getScanner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 200 response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScannerSettingsOutput"] | null;
+                };
+            };
+            /** @description Unauthorized - Authentication required or failed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Authentication required",
+                     *       "code": "UNAUTHORIZED"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["UnauthorizedErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error - Unexpected server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Internal server error",
+                     *       "code": "INTERNAL_ERROR",
+                     *       "details": "Stack trace or error details for debugging"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["InternalServerErrorResponse"];
+                };
+            };
+        };
+    };
+    setScanner: {
         parameters: {
             query?: never;
             header?: never;
@@ -2005,8 +1580,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    current: string;
-                    next: string;
+                    scanner: components["schemas"]["ScannerSettings"] | null;
                 };
             };
         };
@@ -2017,9 +1591,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        ok: boolean;
-                    };
+                    "application/json": components["schemas"]["ScannerSettingsOutput"] | null;
                 };
             };
             /** @description Bad Request - Invalid input or validation failed */
@@ -2078,58 +1650,7 @@ export interface operations {
             };
         };
     };
-    listInvites: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 200 response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Invite"][];
-                };
-            };
-            /** @description Unauthorized - Authentication required or failed */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "message": "Authentication required",
-                     *       "code": "UNAUTHORIZED"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["UnauthorizedErrorResponse"];
-                };
-            };
-            /** @description Internal Server Error - Unexpected server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "message": "Internal server error",
-                     *       "code": "INTERNAL_ERROR",
-                     *       "details": "Stack trace or error details for debugging"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["InternalServerErrorResponse"];
-                };
-            };
-        };
-    };
-    createInvite: {
+    testScanner: {
         parameters: {
             query?: never;
             header?: never;
@@ -2138,10 +1659,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    note?: string;
-                    days?: number;
-                };
+                "application/json": components["schemas"]["ScannerSettings"];
             };
         };
         responses: {
@@ -2151,7 +1669,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Invite"];
+                    "application/json": components["schemas"]["InferenceStatus"];
                 };
             };
             /** @description Bad Request - Invalid input or validation failed */
@@ -2210,28 +1728,15 @@ export interface operations {
             };
         };
     };
-    deleteInvite: {
+    exportBackup: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                id: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description 200 response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        ok: boolean;
-                    };
-                };
-            };
             /** @description Unauthorized - Authentication required or failed */
             401: {
                 headers: {
@@ -2265,7 +1770,7 @@ export interface operations {
             };
         };
     };
-    listUsers: {
+    importBackup: {
         parameters: {
             query?: never;
             header?: never;
@@ -2280,7 +1785,13 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["User"][];
+                    "application/json": {
+                        exportedAt: string;
+                        tables: {
+                            [key: string]: number;
+                        };
+                        files: number;
+                    };
                 };
             };
             /** @description Unauthorized - Authentication required or failed */
@@ -2803,208 +2314,6 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["BadRequestErrorResponse"];
-                };
-            };
-            /** @description Unauthorized - Authentication required or failed */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "message": "Authentication required",
-                     *       "code": "UNAUTHORIZED"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["UnauthorizedErrorResponse"];
-                };
-            };
-            /** @description Internal Server Error - Unexpected server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "message": "Internal server error",
-                     *       "code": "INTERNAL_ERROR",
-                     *       "details": "Stack trace or error details for debugging"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["InternalServerErrorResponse"];
-                };
-            };
-        };
-    };
-    listWalletMembers: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 200 response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        userId: string;
-                        email: string;
-                        name: string | null;
-                        /** @enum {string} */
-                        role: "owner" | "editor" | "viewer";
-                    }[];
-                };
-            };
-            /** @description Unauthorized - Authentication required or failed */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "message": "Authentication required",
-                     *       "code": "UNAUTHORIZED"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["UnauthorizedErrorResponse"];
-                };
-            };
-            /** @description Internal Server Error - Unexpected server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "message": "Internal server error",
-                     *       "code": "INTERNAL_ERROR",
-                     *       "details": "Stack trace or error details for debugging"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["InternalServerErrorResponse"];
-                };
-            };
-        };
-    };
-    shareWallet: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** Format: email */
-                    email: string;
-                    /** @enum {string} */
-                    role: "owner" | "editor" | "viewer";
-                };
-            };
-        };
-        responses: {
-            /** @description 200 response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        ok: boolean;
-                    };
-                };
-            };
-            /** @description Bad Request - Invalid input or validation failed */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "message": "Validation failed",
-                     *       "code": "BAD_REQUEST",
-                     *       "details": [
-                     *         {
-                     *           "path": [
-                     *             "email"
-                     *           ],
-                     *           "message": "Invalid email format"
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["BadRequestErrorResponse"];
-                };
-            };
-            /** @description Unauthorized - Authentication required or failed */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "message": "Authentication required",
-                     *       "code": "UNAUTHORIZED"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["UnauthorizedErrorResponse"];
-                };
-            };
-            /** @description Internal Server Error - Unexpected server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "message": "Internal server error",
-                     *       "code": "INTERNAL_ERROR",
-                     *       "details": "Stack trace or error details for debugging"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["InternalServerErrorResponse"];
-                };
-            };
-        };
-    };
-    removeWalletMember: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-                userId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 200 response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        ok: boolean;
-                    };
                 };
             };
             /** @description Unauthorized - Authentication required or failed */
@@ -6244,9 +5553,11 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        configured: boolean;
+                        provider: ("ollama" | "openai") | null;
                         reachable: boolean;
-                        url: string;
-                        model: string;
+                        url: string | null;
+                        model: string | null;
                         modelAvailable: boolean;
                         models: string[];
                         error: string | null;

@@ -1,4 +1,4 @@
-import { ApiError, authFetch, type Receipt } from "@/lib/api"
+import { ApiError, appFetch, type Receipt } from "@/lib/api"
 import { askCrops, type CropRect, WHOLE } from "@/lib/crop"
 import { timeZone } from "@/lib/format"
 
@@ -226,7 +226,7 @@ export async function uploadScan(input: ScanInput): Promise<Receipt> {
   if (originalName) form.set("originalName", originalName)
   if (originalMime) form.set("originalMime", originalMime)
 
-  const res = await authFetch("/api/receipts", { method: "POST", body: form })
+  const res = await appFetch("/api/receipts", { method: "POST", body: form })
   const body = (await res.json().catch(() => ({}))) as Receipt & {
     message?: string
     code?: string
@@ -265,7 +265,7 @@ export async function addScanPages(
   for (const img of images.slice(0, room)) form.append("files", img)
   form.set("tz", timeZone)
   form.set("position", position)
-  const res = await authFetch(`/api/receipts/${receipt.id}/pages`, {
+  const res = await appFetch(`/api/receipts/${receipt.id}/pages`, {
     method: "POST",
     body: form,
   })

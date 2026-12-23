@@ -13,6 +13,7 @@ export type {
 
 // HTTP Routes
 export { createRoute } from "./http/route-builder"
+export { handleRequest } from "./http/request-handler"
 export { routeRegistry } from "./http/route-registry"
 export type {
   Context,

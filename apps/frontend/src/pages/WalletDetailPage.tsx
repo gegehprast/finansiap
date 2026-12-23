@@ -3,7 +3,7 @@ import {
   toDecimalString,
   WALLET_TYPE_LABELS,
 } from "@finansiap/shared"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQueryClient } from "@tanstack/react-query"
 import {
   Archive,
   ArrowLeft,
@@ -13,8 +13,6 @@ import {
   Scale,
   ScanLine,
   Trash2,
-  UserPlus,
-  Users,
 } from "lucide-react"
 import { type FormEvent, useState } from "react"
 import { Link, useLocation, useParams } from "wouter"
@@ -56,7 +54,7 @@ export function WalletDetailPage() {
     (files, source) => void scan.start({ files, source, hintWalletId: id }),
   )
   const [sheet, setSheet] = useState<
-    null | "menu" | "edit" | "share" | "asset" | { reconcile: Account }
+    null | "menu" | "edit" | "asset" | { reconcile: Account }
   >(null)
   const w = wallet.data
   const items = txs.data?.pages.flatMap((p) => p.items) ?? []
@@ -243,18 +241,10 @@ export function WalletDetailPage() {
             pickers.openUpload()
           }}
         />
-        <MenuItem
-          icon={<Users />}
-          label="Share"
-          onClick={() => setSheet("share")}
-        />
         <WalletDangerZone wallet={w} onDone={() => setSheet(null)} />
       </Sheet>
       {sheet === "edit" ? (
         <EditWalletSheet wallet={w} onClose={() => setSheet(null)} />
-      ) : null}
-      {sheet === "share" ? (
-        <ShareSheet wallet={w} onClose={() => setSheet(null)} />
       ) : null}
       {sheet === "asset" ? (
         <AddAssetSheet wallet={w} onClose={() => setSheet(null)} />
@@ -488,119 +478,6 @@ function EditWalletSheet({
           Save
         </Button>
       </form>
-    </Sheet>
-  )
-}
-
-function ShareSheet({
-  wallet,
-  onClose,
-}: {
-  wallet: Wallet
-  onClose: () => void
-}) {
-  const qc = useQueryClient()
-  const toast = useToast()
-  const members = useQuery({
-    queryKey: ["wallet-members", wallet.id],
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/wallets/{id}/members", {
-          params: { path: { id: wallet.id } },
-        }),
-      ),
-  })
-  const [email, setEmail] = useState("")
-  const [role, setRole] = useState<"viewer" | "editor" | "owner">("editor")
-  const [busy, setBusy] = useState(false)
-  const isOwner = wallet.role === "owner"
-
-  const share = async (e: FormEvent) => {
-    e.preventDefault()
-    setBusy(true)
-    try {
-      unwrap(
-        await api.POST("/api/wallets/{id}/members", {
-          params: { path: { id: wallet.id } },
-          body: { email, role },
-        }),
-      )
-      setEmail("")
-      void members.refetch()
-      void qc.invalidateQueries({ queryKey: ["wallet", wallet.id] })
-      toast.show("Shared")
-    } catch (err) {
-      toast.show(errorMessage(err), { tone: "error" })
-    } finally {
-      setBusy(false)
-    }
-  }
-  const remove = async (userId: string) => {
-    try {
-      unwrap(
-        await api.DELETE("/api/wallets/{id}/members/{userId}", {
-          params: { path: { id: wallet.id, userId } },
-        }),
-      )
-      void members.refetch()
-      void qc.invalidateQueries({ queryKey: ["wallets"] })
-    } catch (err) {
-      toast.show(errorMessage(err), { tone: "error" })
-    }
-  }
-
-  return (
-    <Sheet open onClose={onClose} title={`Share ${wallet.name}`}>
-      <ul className="mb-4 divide-y divide-line rounded-2xl border border-line bg-surface">
-        {members.data?.map((m) => (
-          <li key={m.userId} className="flex items-center gap-3 px-3 py-2.5">
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-medium">{m.name ?? m.email}</p>
-              <p className="truncate text-[13px] text-muted">
-                {m.email} · {m.role}
-              </p>
-            </div>
-            {isOwner && m.role !== "owner" ? (
-              <Button
-                size="sm"
-                variant="danger"
-                onClick={() => void remove(m.userId)}
-              >
-                Remove
-              </Button>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-      {isOwner ? (
-        <form onSubmit={share} className="space-y-3">
-          <Field label="Share with (their Finansiap email)">
-            <Input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </Field>
-          <Select
-            value={role}
-            onChange={(e) => setRole(e.target.value as typeof role)}
-            aria-label="Role"
-          >
-            <option value="viewer">Viewer — can see</option>
-            <option value="editor">Editor — can add & edit</option>
-            <option value="owner">Owner — full control</option>
-          </Select>
-          <Button
-            type="submit"
-            variant="primary"
-            className="w-full"
-            loading={busy}
-          >
-            <UserPlus className="size-4" /> Share
-          </Button>
-        </form>
-      ) : null}
     </Sheet>
   )
 }

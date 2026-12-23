@@ -1,0 +1,10 @@
+{
+    "extends": "../../tsconfig.json",
+    "compilerOptions": {
+        "paths": {
+            "@core/*": ["./src/*"]
+        }
+    },
+    "include": ["src/**/*", "tests/**/*", "scripts/**/*"],
+    "exclude": ["node_modules"]
+}

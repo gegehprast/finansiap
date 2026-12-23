@@ -1,400 +1,18 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Finansiap API",
+    "title": "Finansiap engine",
     "version": "1.0.0",
-    "description": "Multi-user finance tracker with local receipt inference"
+    "description": "The on-device API the app's UI calls in-process"
   },
-  "servers": [
-    {
-      "url": "http://localhost:3097",
-      "description": "Development server"
-    },
-    {
-      "url": "http://0.0.0.0:3097",
-      "description": "Development server"
-    },
-    {
-      "url": "http://127.0.0.1:3097",
-      "description": "Development server"
-    },
-    {
-      "url": "http://localhost:5173",
-      "description": "Production server"
-    }
-  ],
+  "servers": [],
   "paths": {
-    "/api/health": {
-      "get": {
-        "operationId": "healthCheck",
-        "summary": "Health check",
-        "description": "Returns the health status of the API",
-        "tags": [
-          "System"
-        ],
-        "responses": {
-          "200": {
-            "description": "200 response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HealthResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error - Unexpected server error",
-            "content": {
-              "application/json": {
-                "example": {
-                  "message": "Internal server error",
-                  "code": "INTERNAL_ERROR",
-                  "details": "Stack trace or error details for debugging"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/InternalServerErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/openapi.json": {
-      "get": {
-        "operationId": "getOpenApiSpec",
-        "summary": "Get OpenAPI specification",
-        "description": "Returns the OpenAPI 3.1 specification for this API",
-        "tags": [
-          "Documentation"
-        ],
-        "responses": {
-          "500": {
-            "description": "Internal Server Error - Unexpected server error",
-            "content": {
-              "application/json": {
-                "example": {
-                  "message": "Internal server error",
-                  "code": "INTERNAL_ERROR",
-                  "details": "Stack trace or error details for debugging"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/InternalServerErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/docs": {
-      "get": {
-        "operationId": "getApiDocs",
-        "summary": "API documentation",
-        "description": "Interactive API documentation using Swagger UI",
-        "tags": [
-          "Documentation"
-        ],
-        "responses": {
-          "500": {
-            "description": "Internal Server Error - Unexpected server error",
-            "content": {
-              "application/json": {
-                "example": {
-                  "message": "Internal server error",
-                  "code": "INTERNAL_ERROR",
-                  "details": "Stack trace or error details for debugging"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/InternalServerErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/openapi/refresh": {
-      "post": {
-        "operationId": "refreshOpenApiSpec",
-        "summary": "Refresh OpenAPI cache",
-        "description": "Clears the OpenAPI spec cache and regenerates it (development only)",
-        "tags": [
-          "Documentation"
-        ],
-        "responses": {
-          "200": {
-            "description": "200 response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "message"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error - Unexpected server error",
-            "content": {
-              "application/json": {
-                "example": {
-                  "message": "Internal server error",
-                  "code": "INTERNAL_ERROR",
-                  "details": "Stack trace or error details for debugging"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/InternalServerErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/auth/status": {
-      "get": {
-        "operationId": "authStatus",
-        "summary": "Registration status",
-        "tags": [
-          "Auth"
-        ],
-        "responses": {
-          "200": {
-            "description": "200 response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "hasUsers": {
-                      "type": "boolean"
-                    },
-                    "signupOpen": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "hasUsers",
-                    "signupOpen"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error - Unexpected server error",
-            "content": {
-              "application/json": {
-                "example": {
-                  "message": "Internal server error",
-                  "code": "INTERNAL_ERROR",
-                  "details": "Stack trace or error details for debugging"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/InternalServerErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/auth/register": {
-      "post": {
-        "operationId": "register",
-        "summary": "Register",
-        "tags": [
-          "Auth"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "email": {
-                    "type": "string",
-                    "format": "email",
-                    "pattern": "^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
-                  },
-                  "password": {
-                    "type": "string",
-                    "minLength": 8,
-                    "maxLength": 128
-                  },
-                  "name": {
-                    "type": "string",
-                    "maxLength": 100
-                  },
-                  "inviteCode": {
-                    "type": "string",
-                    "maxLength": 100
-                  },
-                  "displayCurrency": {
-                    "type": "string",
-                    "maxLength": 20
-                  }
-                },
-                "required": [
-                  "email",
-                  "password"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "200 response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request - Invalid input or validation failed",
-            "content": {
-              "application/json": {
-                "example": {
-                  "message": "Validation failed",
-                  "code": "BAD_REQUEST",
-                  "details": [
-                    {
-                      "path": [
-                        "email"
-                      ],
-                      "message": "Invalid email format"
-                    }
-                  ]
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/BadRequestErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error - Unexpected server error",
-            "content": {
-              "application/json": {
-                "example": {
-                  "message": "Internal server error",
-                  "code": "INTERNAL_ERROR",
-                  "details": "Stack trace or error details for debugging"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/InternalServerErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/auth/login": {
-      "post": {
-        "operationId": "login",
-        "summary": "Login",
-        "tags": [
-          "Auth"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "email": {
-                    "type": "string",
-                    "format": "email",
-                    "pattern": "^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
-                  },
-                  "password": {
-                    "type": "string",
-                    "maxLength": 128
-                  }
-                },
-                "required": [
-                  "email",
-                  "password"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "200 response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request - Invalid input or validation failed",
-            "content": {
-              "application/json": {
-                "example": {
-                  "message": "Validation failed",
-                  "code": "BAD_REQUEST",
-                  "details": [
-                    {
-                      "path": [
-                        "email"
-                      ],
-                      "message": "Invalid email format"
-                    }
-                  ]
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/BadRequestErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error - Unexpected server error",
-            "content": {
-              "application/json": {
-                "example": {
-                  "message": "Internal server error",
-                  "code": "INTERNAL_ERROR",
-                  "details": "Stack trace or error details for debugging"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/InternalServerErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/auth/me": {
       "get": {
         "operationId": "me",
-        "summary": "Current user",
+        "summary": "The device's user",
         "tags": [
-          "Auth"
+          "Me"
         ],
         "security": [
           {
@@ -447,7 +65,7 @@
         "operationId": "updateMe",
         "summary": "Update profile",
         "tags": [
-          "Auth"
+          "Me"
         ],
         "security": [
           {
@@ -546,139 +164,32 @@
         }
       }
     },
-    "/auth/password": {
-      "post": {
-        "operationId": "changePassword",
-        "summary": "Change password",
+    "/api/settings/scanner": {
+      "get": {
+        "operationId": "getScanner",
+        "summary": "The scanner endpoint (null when not set up)",
         "tags": [
-          "Auth"
+          "Settings"
         ],
         "security": [
           {
             "bearerAuth": []
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "current": {
-                    "type": "string",
-                    "maxLength": 128
-                  },
-                  "next": {
-                    "type": "string",
-                    "minLength": 8,
-                    "maxLength": 128
-                  }
-                },
-                "required": [
-                  "current",
-                  "next"
-                ]
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "200 response",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "ok"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request - Invalid input or validation failed",
-            "content": {
-              "application/json": {
-                "example": {
-                  "message": "Validation failed",
-                  "code": "BAD_REQUEST",
-                  "details": [
+                  "anyOf": [
                     {
-                      "path": [
-                        "email"
-                      ],
-                      "message": "Invalid email format"
+                      "$ref": "#/components/schemas/ScannerSettingsOutput"
+                    },
+                    {
+                      "type": "null"
                     }
                   ]
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/BadRequestErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - Authentication required or failed",
-            "content": {
-              "application/json": {
-                "example": {
-                  "message": "Authentication required",
-                  "code": "UNAUTHORIZED"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error - Unexpected server error",
-            "content": {
-              "application/json": {
-                "example": {
-                  "message": "Internal server error",
-                  "code": "INTERNAL_ERROR",
-                  "details": "Stack trace or error details for debugging"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/InternalServerErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/admin/invites": {
-      "get": {
-        "operationId": "listInvites",
-        "summary": "List invites",
-        "tags": [
-          "Admin"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "200 response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Invite"
-                  }
                 }
               }
             }
@@ -714,11 +225,11 @@
           }
         }
       },
-      "post": {
-        "operationId": "createInvite",
-        "summary": "Create invite",
+      "put": {
+        "operationId": "setScanner",
+        "summary": "Set the scanner endpoint, or null to remove it",
         "tags": [
-          "Admin"
+          "Settings"
         ],
         "security": [
           {
@@ -732,16 +243,20 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "note": {
-                    "type": "string",
-                    "maxLength": 200
-                  },
-                  "days": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 90
+                  "scanner": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/ScannerSettings"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
-                }
+                },
+                "required": [
+                  "scanner"
+                ]
               }
             }
           }
@@ -752,7 +267,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Invite"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ScannerSettingsOutput"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               }
             }
@@ -811,44 +333,57 @@
         }
       }
     },
-    "/api/admin/invites/{id}": {
-      "delete": {
-        "operationId": "deleteInvite",
-        "summary": "Delete invite",
+    "/api/settings/scanner/test": {
+      "post": {
+        "operationId": "testScanner",
+        "summary": "Check an endpoint before saving it",
         "tags": [
-          "Admin"
+          "Settings"
         ],
         "security": [
           {
             "bearerAuth": []
           }
         ],
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScannerSettings"
+              }
             }
           }
-        ],
+        },
         "responses": {
           "200": {
             "description": "200 response",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean"
+                  "$ref": "#/components/schemas/InferenceStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - Invalid input or validation failed",
+            "content": {
+              "application/json": {
+                "example": {
+                  "message": "Validation failed",
+                  "code": "BAD_REQUEST",
+                  "details": [
+                    {
+                      "path": [
+                        "email"
+                      ],
+                      "message": "Invalid email format"
                     }
-                  },
-                  "required": [
-                    "ok"
-                  ],
-                  "additionalProperties": false
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorResponse"
                 }
               }
             }
@@ -885,12 +420,57 @@
         }
       }
     },
-    "/api/admin/users": {
+    "/api/backup": {
       "get": {
-        "operationId": "listUsers",
-        "summary": "List users",
+        "operationId": "exportBackup",
+        "summary": "Everything on this device, as a .zip",
         "tags": [
-          "Admin"
+          "Backup"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized - Authentication required or failed",
+            "content": {
+              "application/json": {
+                "example": {
+                  "message": "Authentication required",
+                  "code": "UNAUTHORIZED"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error - Unexpected server error",
+            "content": {
+              "application/json": {
+                "example": {
+                  "message": "Internal server error",
+                  "code": "INTERNAL_ERROR",
+                  "details": "Stack trace or error details for debugging"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/backup/import": {
+      "post": {
+        "operationId": "importBackup",
+        "summary": "Replace everything on this device with a backup (multipart)",
+        "tags": [
+          "Backup"
         ],
         "security": [
           {
@@ -903,10 +483,30 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/User"
-                  }
+                  "type": "object",
+                  "properties": {
+                    "exportedAt": {
+                      "type": "string"
+                    },
+                    "tables": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "number"
+                      }
+                    },
+                    "files": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "exportedAt",
+                    "tables",
+                    "files"
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -1642,312 +1242,6 @@
                 },
                 "schema": {
                   "$ref": "#/components/schemas/BadRequestErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - Authentication required or failed",
-            "content": {
-              "application/json": {
-                "example": {
-                  "message": "Authentication required",
-                  "code": "UNAUTHORIZED"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error - Unexpected server error",
-            "content": {
-              "application/json": {
-                "example": {
-                  "message": "Internal server error",
-                  "code": "INTERNAL_ERROR",
-                  "details": "Stack trace or error details for debugging"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/InternalServerErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/wallets/{id}/members": {
-      "get": {
-        "operationId": "listWalletMembers",
-        "summary": "Who can see this wallet",
-        "tags": [
-          "Wallets"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "200 response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "userId": {
-                        "type": "string"
-                      },
-                      "email": {
-                        "type": "string"
-                      },
-                      "name": {
-                        "anyOf": [
-                          {
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "role": {
-                        "type": "string",
-                        "enum": [
-                          "owner",
-                          "editor",
-                          "viewer"
-                        ]
-                      }
-                    },
-                    "required": [
-                      "userId",
-                      "email",
-                      "name",
-                      "role"
-                    ],
-                    "additionalProperties": false
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - Authentication required or failed",
-            "content": {
-              "application/json": {
-                "example": {
-                  "message": "Authentication required",
-                  "code": "UNAUTHORIZED"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error - Unexpected server error",
-            "content": {
-              "application/json": {
-                "example": {
-                  "message": "Internal server error",
-                  "code": "INTERNAL_ERROR",
-                  "details": "Stack trace or error details for debugging"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/InternalServerErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "operationId": "shareWallet",
-        "summary": "Share wallet with a user",
-        "tags": [
-          "Wallets"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "email": {
-                    "type": "string",
-                    "format": "email",
-                    "pattern": "^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
-                  },
-                  "role": {
-                    "type": "string",
-                    "enum": [
-                      "owner",
-                      "editor",
-                      "viewer"
-                    ]
-                  }
-                },
-                "required": [
-                  "email",
-                  "role"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "200 response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "ok"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request - Invalid input or validation failed",
-            "content": {
-              "application/json": {
-                "example": {
-                  "message": "Validation failed",
-                  "code": "BAD_REQUEST",
-                  "details": [
-                    {
-                      "path": [
-                        "email"
-                      ],
-                      "message": "Invalid email format"
-                    }
-                  ]
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/BadRequestErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - Authentication required or failed",
-            "content": {
-              "application/json": {
-                "example": {
-                  "message": "Authentication required",
-                  "code": "UNAUTHORIZED"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error - Unexpected server error",
-            "content": {
-              "application/json": {
-                "example": {
-                  "message": "Internal server error",
-                  "code": "INTERNAL_ERROR",
-                  "details": "Stack trace or error details for debugging"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/InternalServerErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/wallets/{id}/members/{userId}": {
-      "delete": {
-        "operationId": "removeWalletMember",
-        "summary": "Remove member / leave wallet",
-        "tags": [
-          "Wallets"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "userId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "200 response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "ok"
-                  ],
-                  "additionalProperties": false
                 }
               }
             }
@@ -6783,7 +6077,7 @@
     "/api/inference/status": {
       "get": {
         "operationId": "inferenceStatus",
-        "summary": "Local model status",
+        "summary": "Scanner status",
         "tags": [
           "Scans"
         ],
@@ -6800,14 +6094,45 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "configured": {
+                      "type": "boolean"
+                    },
+                    "provider": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "ollama",
+                            "openai"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "reachable": {
                       "type": "boolean"
                     },
                     "url": {
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "model": {
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "modelAvailable": {
                       "type": "boolean"
@@ -6833,6 +6158,8 @@
                     }
                   },
                   "required": [
+                    "configured",
+                    "provider",
                     "reachable",
                     "url",
                     "model",
@@ -7215,6 +6542,36 @@
   },
   "components": {
     "schemas": {
+      "ScannerSettings": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 500,
+            "format": "uri"
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "apiKey": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "url",
+          "model"
+        ]
+      },
       "CreateWalletInput": {
         "type": "object",
         "properties": {
@@ -8118,48 +7475,6 @@
           }
         }
       },
-      "HealthResponse": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "const": "ok",
-            "example": "ok"
-          },
-          "timestamp": {
-            "type": "string",
-            "example": "2026-12-10T16:58:43.055Z"
-          },
-          "uptime": {
-            "type": "number",
-            "example": 123.456
-          }
-        },
-        "required": [
-          "status",
-          "timestamp",
-          "uptime"
-        ],
-        "additionalProperties": false,
-        "title": "Health Check Response",
-        "description": "Health check response indicating service status"
-      },
-      "AuthResponse": {
-        "type": "object",
-        "properties": {
-          "user": {
-            "$ref": "#/components/schemas/User"
-          },
-          "token": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "user",
-          "token"
-        ],
-        "additionalProperties": false
-      },
       "User": {
         "type": "object",
         "properties": {
@@ -8203,16 +7518,30 @@
         ],
         "additionalProperties": false
       },
-      "Invite": {
+      "InferenceStatus": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
+          "configured": {
+            "type": "boolean"
           },
-          "code": {
-            "type": "string"
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ollama",
+                  "openai"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
-          "note": {
+          "reachable": {
+            "type": "boolean"
+          },
+          "url": {
             "anyOf": [
               {
                 "type": "string"
@@ -8222,10 +7551,7 @@
               }
             ]
           },
-          "expiresAt": {
-            "type": "string"
-          },
-          "usedAt": {
+          "model": {
             "anyOf": [
               {
                 "type": "string"
@@ -8235,7 +7561,16 @@
               }
             ]
           },
-          "usedByEmail": {
+          "modelAvailable": {
+            "type": "boolean"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "error": {
             "anyOf": [
               {
                 "type": "string"
@@ -8244,19 +7579,17 @@
                 "type": "null"
               }
             ]
-          },
-          "createdAt": {
-            "type": "string"
           }
         },
         "required": [
-          "id",
-          "code",
-          "note",
-          "expiresAt",
-          "usedAt",
-          "usedByEmail",
-          "createdAt"
+          "configured",
+          "provider",
+          "reachable",
+          "url",
+          "model",
+          "modelAvailable",
+          "models",
+          "error"
         ],
         "additionalProperties": false
       },
@@ -10275,6 +9608,37 @@
         ],
         "additionalProperties": false,
         "description": "Internal Server Error Response"
+      },
+      "ScannerSettingsOutput": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 500,
+            "format": "uri"
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "apiKey": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "url",
+          "model"
+        ],
+        "additionalProperties": false
       },
       "ErrorResponse": {
         "type": "object",
