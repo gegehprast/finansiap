@@ -4,6 +4,8 @@ import {
   createContext,
   type InputHTMLAttributes,
   type ReactNode,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
   type SelectHTMLAttributes,
   useCallback,
   useContext,
@@ -491,6 +493,65 @@ export function useBackToClose(open: boolean, onClose: () => void): void {
   }, [open])
 }
 
+/**
+ * Drag a sheet down by its handle/title row to close it. Past a quarter of
+ * its height (at most 120 px), or flicked down, it closes; otherwise it
+ * springs back. Presses on buttons in the row (Close) aren't drags.
+ */
+function useSheetDrag(
+  panel: RefObject<HTMLDivElement | null>,
+  backdrop: RefObject<HTMLButtonElement | null>,
+  onClose: () => void,
+) {
+  const start = useRef<{ y: number; t: number; id: number } | null>(null)
+  const move = (dy: number, animate: boolean) => {
+    const el = panel.current
+    if (!el) return
+    const ease = animate ? "0.2s cubic-bezier(0.2, 0.8, 0.2, 1)" : "none"
+    el.style.transition = animate ? `transform ${ease}` : "none"
+    el.style.transform = dy ? `translateY(${dy}px)` : ""
+    if (backdrop.current) {
+      backdrop.current.style.transition = animate ? `opacity ${ease}` : "none"
+      backdrop.current.style.opacity = String(
+        Math.max(0, 1 - dy / el.offsetHeight),
+      )
+    }
+  }
+  return {
+    onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+      if ((e.target as Element).closest("button")) return
+      start.current = { y: e.clientY, t: e.timeStamp, id: e.pointerId }
+      e.currentTarget.setPointerCapture(e.pointerId)
+    },
+    onPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
+      if (start.current?.id !== e.pointerId) return
+      move(Math.max(0, e.clientY - start.current.y), false)
+    },
+    onPointerUp(e: ReactPointerEvent<HTMLDivElement>) {
+      const from = start.current
+      start.current = null
+      if (!from || from.id !== e.pointerId || !panel.current) return
+      const dy = Math.max(0, e.clientY - from.y)
+      const speed = dy / Math.max(1, e.timeStamp - from.t) // px per ms
+      const height = panel.current.offsetHeight
+      if (dy > Math.min(120, height / 4) || (dy > 20 && speed > 0.5)) {
+        move(height, true)
+        setTimeout(() => {
+          onClose()
+          // Still here (the owner kept it open)? Put it back.
+          requestAnimationFrame(() => move(0, false))
+        }, 180)
+      } else {
+        move(0, true)
+      }
+    },
+    onPointerCancel() {
+      start.current = null
+      move(0, true)
+    },
+  }
+}
+
 export function Sheet({
   open,
   onClose,
@@ -507,6 +568,8 @@ export function Sheet({
   wide?: boolean
 }) {
   const panel = useRef<HTMLDivElement>(null)
+  const backdrop = useRef<HTMLButtonElement>(null)
+  const drag = useSheetDrag(panel, backdrop, onClose)
   useBackToClose(open, onClose)
   useEffect(() => {
     if (!open) return
@@ -525,6 +588,7 @@ export function Sheet({
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
       <button
+        ref={backdrop}
         type="button"
         aria-label="Close"
         className="animate-fade absolute inset-0 bg-black/40 backdrop-blur-[1px]"
@@ -539,7 +603,10 @@ export function Sheet({
           wide ? "sm:max-w-2xl" : "sm:max-w-lg",
         )}
       >
-        <div className="flex items-center gap-2 px-5 pt-3 pb-2">
+        <div
+          className="flex touch-none items-center gap-2 px-5 pt-3 pb-2 select-none"
+          {...drag}
+        >
           <div className="absolute top-2 left-1/2 h-1 w-10 -translate-x-1/2 rounded-full bg-line sm:hidden" />
           <div className="min-w-0 flex-1 pt-2 text-[17px] font-semibold">
             {title}
