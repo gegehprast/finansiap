@@ -1,11 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Home, List, Plus, Settings, Wallet } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { Link, Redirect, Route, Switch, useLocation } from "wouter"
 import { AddSheet, useFilePickers, useStartScan } from "@/components/AddSheet"
 import { UiProvider, useUi } from "@/components/app-state"
 import { CropHost } from "@/components/CropHost"
 import { EditorSheet } from "@/components/EditorSheet"
+import { PullToRefresh } from "@/components/PullToRefresh"
 import { ScanSheet } from "@/components/ScanSheet"
 import { TxDetailSheet } from "@/components/TxDetailSheet"
 import { Button, cx, Spinner, ToastProvider, useToast } from "@/components/ui"
@@ -15,7 +16,7 @@ import {
   listAutoBackups,
   requestRecovery,
 } from "@/lib/auto-backup"
-import { startEngine } from "@/lib/engine"
+import { refreshData, startEngine } from "@/lib/engine"
 import { useMe, useWallets } from "@/lib/queries"
 import { onReceiptEvent, startRealtime } from "@/lib/realtime"
 import { extractTransfer, looksLikeReceiptText } from "@/lib/scan"
@@ -150,9 +151,17 @@ function CannotOpen({ error }: { error: Error }) {
   )
 }
 
+/** Pages where pulling down at the top refreshes. */
+const PULLABLE = /^\/(activity|reports|more|wallets(\/(?!archived$)[^/]+)?)?$/
+
 function Shell() {
   const me = useMe()
   const qc = useQueryClient()
+  const [path] = useLocation()
+  const refresh = useCallback(async () => {
+    await refreshData()
+    await qc.invalidateQueries()
+  }, [qc])
   useEffect(() => startRealtime(qc), [qc])
   useScanNotifications()
   useGlobalPasteAndDrop()
@@ -192,6 +201,7 @@ function Shell() {
           </Route>
         </Switch>
       </main>
+      <PullToRefresh enabled={PULLABLE.test(path)} onRefresh={refresh} />
       <BottomNav />
       <DropOverlay />
       <AddSheet />

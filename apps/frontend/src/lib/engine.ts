@@ -174,3 +174,19 @@ export async function engineFetch(request: Request): Promise<Response> {
 }
 
 export const ENGINE_ORIGIN = "http://app"
+
+/**
+ * Pull-to-refresh: add recurring bills that have come due and fetch new
+ * prices. Prices need the network, so the wait is capped; the fetch carries
+ * on in the background if it's slow.
+ */
+export async function refreshData(): Promise<void> {
+  await startEngine()
+  onResume()
+  const prices = localFetch(
+    new Request(`${ENGINE_ORIGIN}/api/assets/refresh-prices`, {
+      method: "POST",
+    }),
+  ).catch(() => undefined)
+  await Promise.race([prices, new Promise((r) => setTimeout(r, 8000))])
+}
