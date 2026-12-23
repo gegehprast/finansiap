@@ -203,7 +203,7 @@ export function Select({
       className={cx(
         inputBase,
         sizing(className),
-        "h-11 appearance-none bg-[length:16px] bg-[right_0.75rem_center] bg-no-repeat pr-9",
+        "h-11 appearance-none bg-size-[16px] bg-position-[right_0.75rem_center] bg-no-repeat pr-9",
         "bg-[url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a9e9a' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")]",
         flagged ? "border-warn bg-warn-soft/40" : "border-line",
         className,
@@ -334,7 +334,7 @@ export function Switch({
         <span
           className={cx(
             "absolute top-0.5 size-5 rounded-full bg-white shadow transition-all",
-            checked ? "left-[18px]" : "left-0.5",
+            checked ? "left-4.5" : "left-0.5",
           )}
         />
       </span>
@@ -688,7 +688,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={{ show }}>
       {children}
       {createPortal(
-        <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[60] flex flex-col items-center gap-2 px-4 sm:bottom-6">
+        <div className="pointer-events-none fixed inset-x-0 bottom-24 z-60 flex flex-col items-center gap-2 px-4 sm:bottom-6">
           {toasts.map((t) => (
             <output
               key={t.id}
