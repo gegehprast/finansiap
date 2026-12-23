@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from apps/frontend/public/icon.svg (design space 512, scaled into the 108dp adaptive-icon grid). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="14.320" android:translateY="14.320" android:scaleX="0.155" android:scaleY="0.155">
+        <path android:pathData="M130,196 V160 A30,30 0 0 1 160,130 H196 M316,130 H352 A30,30 0 0 1 382,160 V196 M382,316 V352 A30,30 0 0 1 352,382 H316 M196,382 H160 A30,30 0 0 1 130,352 V316" android:strokeColor="#FFFFFFFF" android:strokeWidth="22" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M196,182 Q196,168 210,168 H302 Q316,168 316,182 V348 L306.0,332 L296.0,348 L286.0,332 L276.0,348 L266.0,332 L256.0,348 L246.0,332 L236.0,348 L226.0,332 L216.0,348 L206.0,332 L196.0,348 Z" android:fillColor="#FFFFFFFF" />
+        <path android:pathData="M224.0,198 H272.0 A6.0,6.0 0 0 1 272.0,210 H224.0 A6.0,6.0 0 0 1 224.0,198 Z" android:fillColor="#FFCFE3DA" />
+        <path android:pathData="M224.0,224 H288.0 A6.0,6.0 0 0 1 288.0,236 H224.0 A6.0,6.0 0 0 1 224.0,224 Z" android:fillColor="#FFCFE3DA" />
+        <path android:pathData="M224.0,250 H256.0 A6.0,6.0 0 0 1 256.0,262 H224.0 A6.0,6.0 0 0 1 224.0,250 Z" android:fillColor="#FFCFE3DA" />
+        <path android:pathData="M260.0,290 H286.0 A8.0,8.0 0 0 1 286.0,306 H260.0 A8.0,8.0 0 0 1 260.0,290 Z" android:fillColor="#FF1F7A5A" />
+        <path android:pathData="M178.0,250 H334.0 A18.0,18.0 0 0 1 334.0,286 H178.0 A18.0,18.0 0 0 1 178.0,250 Z" android:fillColor="#FFF5C451" android:fillAlpha="0.25" />
+        <path android:pathData="M166.0,262 H346.0 A6.0,6.0 0 0 1 346.0,274 H166.0 A6.0,6.0 0 0 1 166.0,262 Z" android:fillColor="#FFF5C451" />
+    </group>
+</vector>

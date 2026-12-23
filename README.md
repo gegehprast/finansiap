@@ -19,10 +19,27 @@ Build the APK (needs JDK 21 and the Android SDK):
 
 ```bash
 bun install
-bun run android:apk    # → apps/frontend/android/app/build/outputs/apk/debug/app-debug.apk
+bun run android:release   # → apps/frontend/android/finansiap-<version>.apk
 ```
 
-Install it with `adb install` or by copying the file to the phone. `bun run android:open` opens the project in Android Studio instead.
+Install it with `adb install` or by copying the file to the phone. `bun run android:open` opens the project in Android Studio.
+
+`bun run android:apk` builds a debug APK (`app/build/outputs/apk/debug/app-debug.apk`). It's a separate app, **Finansiap Dev** (`app.finansiap.debug`), with its own data, so it installs next to the release build without touching your real data.
+
+### Signing
+
+Release builds are signed with a key described in `apps/frontend/android/keystore.properties` (git-ignored); the format is in the comment at the top of `apps/frontend/android/app/build.gradle`. To create a key:
+
+```bash
+keytool -genkeypair -keystore ~/.android/finansiap-release.jks -storetype PKCS12 \
+  -alias finansiap -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Finansiap"
+```
+
+Back up the keystore and its password. Android only installs an update over an existing install when both are signed with the same key; with a different key, you have to uninstall first, which deletes the app's data. Export a backup before switching.
+
+### Versions
+
+The version lives in `apps/frontend/package.json`. Bump it before a release: `1.2.3` becomes Android versionCode `10203`, and Android won't install a lower versionCode over a higher one.
 
 ## Scanning receipts
 
@@ -62,6 +79,7 @@ The browser build is the same app: the database is PGlite in IndexedDB, receipt 
 | `bun run build` | Production web build (`apps/frontend/dist`) |
 | `bun run android:sync` | Build and copy into the Android project |
 | `bun run android:apk` | Debug APK |
+| `bun run android:release` | Signed release APK |
 | `bun run test` | All tests. Engine tests run on an in-memory PGlite |
 | `bun run typecheck` | Engine, frontend and shared |
 | `bun run db:generate` | New migration after changing `packages/core/src/db/schemas` (also bundles it for the app) |

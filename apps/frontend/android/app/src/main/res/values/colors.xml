@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Match the web app's background colour, so the splash fades straight into it. -->
+    <color name="splash_background">#F7F7F5</color>
+    <color name="splash_icon_background">#1F7A5A</color>
+</resources>

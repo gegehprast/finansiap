@@ -173,6 +173,9 @@ export function MorePage() {
           />
         </ul>
       </Card>
+      <p className="text-center text-xs text-faint">
+        Finansiap {__APP_VERSION__}
+      </p>
     </div>
   )
 }

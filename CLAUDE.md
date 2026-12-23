@@ -41,4 +41,4 @@ Offline personal finance app for Android (Capacitor). The "server" runs inside t
 
 - `bun run test` runs every workspace. Engine tests need no infrastructure: each run gets a fresh in-memory PGlite, with background jobs off.
 - Tests never call a scanner. Scan tests only cover upload, dedupe and access.
-- In-app behaviour: `bun run dev` (desktop browser), or build the APK and drive the WebView over CDP (`adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>`; Playwright's `connectOverCDP` doesn't work with WebViews, so use raw `Runtime.evaluate`).
+- In-app behaviour: `bun run dev` (desktop browser), or build the debug APK (app ID `app.finansiap.debug`, "Finansiap Dev", separate from the release app's data) and drive the WebView over CDP (`adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>`; Playwright's `connectOverCDP` doesn't work with WebViews, so use raw `Runtime.evaluate`).

@@ -1,6 +1,6 @@
 {
     "name": "finansiap",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "type": "module",
     "private": true,
     "scripts": {
@@ -8,6 +8,7 @@
         "build": "cd apps/frontend && bun run build",
         "android:sync": "bun run build && cd apps/frontend && bunx cap sync android",
         "android:apk": "bun run android:sync && cd apps/frontend/android && ./gradlew assembleDebug",
+        "android:release": "bun run android:sync && cd apps/frontend/android && ./gradlew assembleRelease && cp app/build/outputs/apk/release/app-release.apk finansiap-$(bun -p \"require('../package.json').version\").apk",
         "android:open": "cd apps/frontend && bunx cap open android",
         "test": "bun run result:test && bun run server:test && bun run shared:test && bun run core:test",
         "typecheck": "bun run core:typecheck && bun run frontend:typecheck && cd packages/shared && bun run typecheck",
