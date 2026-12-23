@@ -8,8 +8,13 @@ import { CropHost } from "@/components/CropHost"
 import { EditorSheet } from "@/components/EditorSheet"
 import { ScanSheet } from "@/components/ScanSheet"
 import { TxDetailSheet } from "@/components/TxDetailSheet"
-import { cx, Spinner, ToastProvider, useToast } from "@/components/ui"
+import { Button, cx, Spinner, ToastProvider, useToast } from "@/components/ui"
 import { errorMessage } from "@/lib/api"
+import {
+  type AutoBackup,
+  listAutoBackups,
+  requestRecovery,
+} from "@/lib/auto-backup"
 import { startEngine } from "@/lib/engine"
 import { useMe, useWallets } from "@/lib/queries"
 import { onReceiptEvent, startRealtime } from "@/lib/realtime"
@@ -52,19 +57,96 @@ export default function App() {
           <Spinner className="size-6 text-accent" />
         </div>
       ) : (
-        <div className="flex min-h-dvh flex-col items-center justify-center gap-2 p-6 text-center">
-          <h1 className="text-lg font-semibold">Couldn't open your data</h1>
-          <p className="text-sm text-muted">{engine.message}</p>
-          <button
-            type="button"
-            className="mt-2 text-sm font-medium text-accent"
-            onClick={() => location.reload()}
-          >
-            Try again
-          </button>
-        </div>
+        <CannotOpen error={engine} />
       )}
     </ToastProvider>
+  )
+}
+
+/**
+ * The database wouldn't open. Offer to try again, or to replace it with an
+ * automatic backup (lib/auto-backup.ts) or a backup file.
+ */
+function CannotOpen({ error }: { error: Error }) {
+  const [backups, setBackups] = useState<AutoBackup[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const picker = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    void listAutoBackups().then(setBackups)
+  }, [])
+
+  const restore = (source: string | File, label: string) => {
+    const sure = window.confirm(
+      `Replace the data that won't open with ${label}?\n\nAnything added after that backup is lost.`,
+    )
+    if (!sure) return
+    setBusy(true)
+    void requestRecovery(source).catch(() => setBusy(false))
+  }
+
+  return (
+    <div className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-5 p-6">
+      <div className="space-y-1 text-center">
+        <h1 className="text-lg font-semibold">Couldn't open your data</h1>
+        <p className="text-sm text-muted">{error.message}</p>
+      </div>
+      <Button
+        variant="secondary"
+        disabled={busy}
+        onClick={() => location.reload()}
+      >
+        Try again
+      </Button>
+      {backups === null ? null : (
+        <div className="space-y-2">
+          <p className="text-sm text-muted">
+            {backups.length
+              ? "If it keeps failing, restore a backup:"
+              : "If it keeps failing, restore a backup file you saved:"}
+          </p>
+          {backups.map((b, i) => {
+            const when = b.at.toLocaleString(undefined, {
+              month: "short",
+              day: "numeric",
+              hour: "numeric",
+              minute: "2-digit",
+            })
+            return (
+              <Button
+                key={b.path}
+                variant={i === 0 ? "primary" : "secondary"}
+                className="w-full"
+                disabled={busy}
+                onClick={() =>
+                  restore(b.path, `the automatic backup from ${when}`)
+                }
+              >
+                Restore backup · {when}
+              </Button>
+            )
+          })}
+          <input
+            ref={picker}
+            type="file"
+            accept=".zip,application/zip"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ""
+              if (file) restore(file, `"${file.name}"`)
+            }}
+          />
+          <Button
+            variant="secondary"
+            className="w-full"
+            disabled={busy}
+            onClick={() => picker.current?.click()}
+          >
+            Choose a backup file…
+          </Button>
+        </div>
+      )}
+    </div>
   )
 }
 

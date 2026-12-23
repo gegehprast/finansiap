@@ -3,7 +3,7 @@ import { Directory, Filesystem } from "@capacitor/filesystem"
 import { Share } from "@capacitor/share"
 import { toBase64 } from "@core/services/storage"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Download, Share2, ShieldAlert, Upload } from "lucide-react"
+import { Download, History, Share2, ShieldAlert, Upload } from "lucide-react"
 import { type FormEvent, useEffect, useRef, useState } from "react"
 import {
   Button,
@@ -15,6 +15,11 @@ import {
   useToast,
 } from "@/components/ui"
 import { api, appFetch, appJson, errorMessage, unwrap } from "@/lib/api"
+import {
+  listAutoBackups,
+  readAutoBackup,
+  runAutoBackup,
+} from "@/lib/auto-backup"
 import { useInferenceStatus } from "@/lib/queries"
 import { Back } from "@/pages/MorePages"
 
@@ -292,10 +297,21 @@ async function exportFile(
 export function BackupPage() {
   const qc = useQueryClient()
   const toast = useToast()
-  const [busy, setBusy] = useState<ExportMode | "import" | null>(null)
+  const [busy, setBusy] = useState<ExportMode | "import" | "auto" | null>(null)
   const [done, setDone] = useState<ImportResult | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const native = Capacitor.isNativePlatform()
+  const autos = useQuery({
+    queryKey: ["auto-backups"],
+    queryFn: listAutoBackups,
+  })
+  const backUpNow = async () => {
+    setBusy("auto")
+    await runAutoBackup(true)
+    await autos.refetch()
+    setBusy(null)
+    toast.show("Backed up")
+  }
 
   const exportBackup = async (mode: ExportMode) => {
     setBusy(mode)
@@ -324,6 +340,9 @@ export function BackupPage() {
     if (!sure) return
     setBusy("import")
     try {
+      // A way back if the import wasn't what you wanted.
+      await runAutoBackup(true)
+      void autos.refetch()
       const fd = new FormData()
       fd.set("file", file)
       const result = await appJson<ImportResult>("/api/backup/import", {
@@ -410,6 +429,53 @@ export function BackupPage() {
             {done.tables.wallets ?? 0} wallets, {done.files} photos.
           </p>
         ) : null}
+      </Card>
+      <Card className="space-y-3 p-4">
+        <h2 className="font-semibold">Automatic backups</h2>
+        <p className="text-sm text-muted">
+          The app keeps its last 3 backups, made at most every 12 hours and
+          before every import. If your data ever won't open, you can restore one
+          from there. They're deleted with the app, so save a copy elsewhere now
+          and then too.
+        </p>
+        {autos.data?.length ? (
+          <ul className="divide-y divide-line rounded-xl border border-line">
+            {autos.data.map((b) => (
+              <li key={b.path} className="flex items-center gap-3 px-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm">{b.at.toLocaleString()}</p>
+                  <p className="text-xs text-faint">
+                    {b.bytes < 1e6
+                      ? `${Math.max(1, Math.round(b.bytes / 1e3))} KB`
+                      : `${(b.bytes / 1e6).toFixed(1)} MB`}
+                  </p>
+                </div>
+                <Button
+                  variant="ghost"
+                  disabled={!!busy}
+                  onClick={() =>
+                    void readAutoBackup(b.path).then((file) =>
+                      importBackup(file),
+                    )
+                  }
+                >
+                  Restore
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : autos.isSuccess ? (
+          <p className="text-sm text-faint">None yet.</p>
+        ) : null}
+        <Button
+          variant="secondary"
+          className="w-full"
+          loading={busy === "auto"}
+          disabled={!!busy}
+          onClick={() => void backUpNow()}
+        >
+          <History className="size-4" /> Back up now
+        </Button>
       </Card>
       <p className="px-1 text-[13px] text-faint">
         The scanner's API key isn't included; enter it again after moving.

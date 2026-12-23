@@ -10,6 +10,11 @@ import {
   startCore,
 } from "@core/app"
 import { type FileStore, fromBase64, toBase64 } from "@core/services/storage"
+import {
+  dropDatabaseIfRecovering,
+  finishRecovery,
+  runAutoBackup,
+} from "@/lib/auto-backup"
 
 /**
  * Starts the on-device engine once and hands it requests. The database is
@@ -127,7 +132,9 @@ export function startEngine(): Promise<void> {
     // Ask the browser not to evict the database under storage pressure.
     await navigator.storage?.persist?.().catch(() => false)
     if (Capacitor.isNativePlatform()) setOutboundFetch(nativeFetch)
-    forceDurableWrites(`/pglite/${DATA_DIR.slice("idb://".length)}`)
+    const dbName = `/pglite/${DATA_DIR.slice("idb://".length)}`
+    forceDurableWrites(dbName)
+    await dropDatabaseIfRecovering(dbName)
     const started = await startCore({
       dataDir: DATA_DIR,
       files: deviceFiles,
@@ -136,15 +143,26 @@ export function startEngine(): Promise<void> {
       ready = null
       throw started.error
     }
+    await finishRecovery().catch((error: unknown) => {
+      ready = null
+      throw error
+    })
+
+    const resumed = () => {
+      onResume()
+      void runAutoBackup()
+    }
     if (Capacitor.isNativePlatform()) {
-      void CapacitorApp.addListener("resume", onResume)
+      void CapacitorApp.addListener("resume", resumed)
       void CapacitorApp.addListener("pause", () => void onPause())
     } else {
       document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible") onResume()
+        if (document.visibilityState === "visible") resumed()
         else void onPause()
       })
     }
+    // Not during start-up, which is busy enough on a slow phone.
+    setTimeout(() => void runAutoBackup(), 15_000)
   })()
   return ready
 }
