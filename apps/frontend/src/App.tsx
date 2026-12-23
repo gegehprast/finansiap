@@ -171,7 +171,7 @@ function BottomNav() {
       <Link
         href={href}
         className={cx(
-          "flex flex-1 flex-col items-center gap-0.5 py-1.5 text-[11px] font-medium transition [&_svg]:size-[22px]",
+          "flex flex-1 flex-col items-center gap-0.5 py-1.5 text-[11px] font-medium transition [&_svg]:size-5.5",
           active ? "text-accent" : "text-muted hover:text-ink",
         )}
         aria-current={active ? "page" : undefined}
@@ -341,7 +341,7 @@ function DropOverlay() {
   }, [scan])
   if (!dragging) return null
   return (
-    <div className="pointer-events-none fixed inset-4 z-[70] flex items-center justify-center rounded-3xl border-4 border-dashed border-accent bg-accent-soft/80 text-lg font-semibold text-accent">
+    <div className="pointer-events-none fixed inset-4 z-70 flex items-center justify-center rounded-3xl border-4 border-dashed border-accent bg-accent-soft/80 text-lg font-semibold text-accent">
       Drop to scan
     </div>
   )
