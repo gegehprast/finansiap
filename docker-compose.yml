@@ -7,6 +7,9 @@
 # host.docker.internal. To run Ollama in a container instead, use the
 # `local-ai` profile and set OLLAMA_URL=http://ollama:11434.
 
+# Fixed project name: volumes are finansiap_*, whatever the folder is called.
+name: finansiap
+
 services:
   postgres:
     image: postgres:17-alpine
