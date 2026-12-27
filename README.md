@@ -45,7 +45,7 @@ The version lives in `apps/frontend/package.json`. Bump it before a release: `1.
 
 Scans need a vision model. Set one in **More → Scanner**:
 
-- **Ollama on your computer.** Run `ollama pull qwen3.5:4b`. Make Ollama listen on the network with `OLLAMA_HOST=0.0.0.0` (for the systemd service: `systemctl edit ollama`, add `Environment="OLLAMA_HOST=0.0.0.0"`, restart). Then enter `http://<computer's address>:11434`. The address can be on your Wi-Fi or a Tailscale address. The app talks to Ollama's own API, so it can size the context per scan and offload layers when the GPU runs out of memory.
+- **Ollama on your computer.** Run `ollama pull qwen3.5:4b`. Make Ollama listen on the network with `OLLAMA_HOST=0.0.0.0` (for the systemd service: `systemctl edit ollama`, add `Environment="OLLAMA_HOST=0.0.0.0"`, restart). Then enter `http://<computer's address>:11434`, using the computer's address on your own network. The app talks to Ollama's own API, so it can size the context per scan and offload layers when the GPU runs out of memory.
 - **Any OpenAI-compatible server** (LM Studio, llama.cpp, vLLM, a hosted API). Enter its base URL ending in `/v1`, the model name and, if it needs one, an API key.
 
 **Test** checks the address and lists the models. Scans taken before a scanner was set up wait, and are read as soon as you save one.
@@ -54,15 +54,9 @@ Receipt images go to that server and nowhere else. A server on your own network 
 
 ## Backup and moving
 
-**More → Backup & move.** **Export backup** writes one `.zip` (all rows plus receipt photos) and opens the share sheet, so you can save it to Drive, Files or a computer. **Import backup** replaces everything on this phone with a backup. The scanner's API key isn't included.
+**More → Backup & move.** A backup is one `.zip` with all rows plus receipt photos. **Save to phone** writes it wherever you pick (Downloads, a folder, Drive); **Share** sends it to another app. **Import backup** replaces everything on this phone with a backup. The scanner's API key isn't included.
 
-Coming from the old server version? Export its data once, then import the file on the phone:
-
-```bash
-docker cp finansiap-app:/data/uploads ./uploads
-DATABASE_URL=postgresql://finansiap:<password>@127.0.0.1:5433/finansiap \
-  bun run export-server -- --uploads ./uploads --out finansiap-backup.zip
-```
+The app also keeps its last 3 **automatic backups** in its own storage, made at most every 12 hours and before every import. If the data ever fails to open, the error screen offers to restore one. They're deleted with the app, so save a copy elsewhere too.
 
 ## Develop
 
@@ -96,7 +90,7 @@ packages/server    @bunkit/server: route builder and request handling
 packages/result    Result<T, E>
 ```
 
-**Engine.** What used to be a server runs inside the app. `packages/core` registers the same HTTP routes as before and answers them in-process: the UI's API client uses a `fetch` that calls the engine directly, so requests never leave the phone. The database is [PGlite](https://pglite.dev) (Postgres compiled to WebAssembly) stored in the app's IndexedDB. Migrations are bundled into the app and applied on start. Receipt photos are stored in the app's private files (Capacitor Filesystem). Changes are pushed to the UI as in-app events.
+**Engine.** The app's backend runs inside the app. `packages/core` registers HTTP-style routes and answers them in-process: the UI's API client uses a `fetch` that calls the engine directly, so requests never leave the phone. The database is [PGlite](https://pglite.dev) (Postgres compiled to WebAssembly) stored in the app's IndexedDB. Migrations are bundled into the app and applied on start. Receipt photos are stored in the app's private files (Capacitor Filesystem). Changes are pushed to the UI as in-app events.
 
 **Ledger.** A transaction has one or more *postings* (legs) on *accounts*, where an account is one asset in one wallet. An expense is one negative leg. A transfer is −X / +X, plus an optional fee leg. An exchange moves between two assets. Amounts are integers in the asset's smallest unit (`numeric(78,0)`), so an 18-decimal token balance is exact.
 
@@ -113,6 +107,6 @@ packages/result    Result<T, E>
 
 When you save, merchant aliases and categories are learned, and your corrections are recorded per scan. PDFs are rendered to images on the phone (pdf.js).
 
-**Network.** The only calls that leave the phone are the scanner endpoint you set and the public price feeds. On the phone they go through native HTTP, which allows plain-http servers on your network.
+**Network.** The only calls that leave the phone are the scanner endpoint you set and the public price feeds. On the phone they go through native HTTP, which allows plain-http servers on your own network.
 
 **Backups.** A `.zip` with `manifest.json`, `tables/<name>.json` (each table as Postgres' own JSON, so 78-digit amounts stay exact) and `files/<path>` for photos. Importing replaces every row in one transaction, then the photos. Older backups import into newer versions; columns they don't have get defaults.

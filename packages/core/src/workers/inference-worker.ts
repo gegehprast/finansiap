@@ -88,7 +88,7 @@ async function loop(): Promise<void> {
   logger.info("Inference worker stopped")
 }
 
-/** Jobs that were processing when the server died go back on the queue. */
+/** Jobs that were processing when the app was closed go back on the queue. */
 async function recoverStuckJobs(): Promise<void> {
   const db = getDatabase()
   if (db.isErr()) return

@@ -8,8 +8,7 @@
         "typecheck": "tsc --noEmit",
         "test": "bun test",
         "db:generate": "drizzle-kit generate && bun run ./scripts/bundle-migrations.ts",
-        "openapi:generate": "LOG_LEVEL=error bun run ./scripts/generate-openapi.ts",
-        "export-server": "bun run ./scripts/export-server.ts"
+        "openapi:generate": "LOG_LEVEL=error bun run ./scripts/generate-openapi.ts"
     },
     "dependencies": {
         "@bunkit/result": "workspace:*",

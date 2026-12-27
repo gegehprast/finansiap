@@ -327,7 +327,7 @@ export function TxForm({
           : counterparty.trim() || null,
       counterpartyRaw: initial.counterpartyRaw ?? null,
       // Still the name it came with: keep it filed under the same merchant.
-      // Typed a different name: let the server find (or make) the merchant.
+      // Typed a different name: let the engine find (or make) the merchant.
       counterpartyId: sameName ? (initial.counterpartyId ?? null) : null,
       platform:
         kind === "expense" || kind === "income"

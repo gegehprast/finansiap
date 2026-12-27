@@ -1,5 +1,5 @@
 /**
- * Type declarations and extensions for the BunKit backend application
+ * Type declarations and extensions for the engine
  */
 
 declare module "@bunkit/server" {

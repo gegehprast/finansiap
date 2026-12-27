@@ -12,8 +12,7 @@ import { strFromU8, strToU8, unzipSync, type Zippable, zipSync } from "fflate"
  *   files/<path>          receipt images
  *
  * Postgres writes and reads the JSON itself (json_agg / json_populate_recordset),
- * so numeric(78,0) amounts never pass through JavaScript numbers. The same
- * code exports the old server's Postgres (scripts/export-server.ts).
+ * so numeric(78,0) amounts never pass through JavaScript numbers.
  * The scanner's API key is left out.
  */
 

@@ -5,7 +5,7 @@ import { timeZone } from "@/lib/format"
 /**
  * Turn whatever the user gave us (photo, screenshot, PDF, pasted text) into
  * a multipart upload. Images are downscaled on the device so uploads are fast
- * over the tailnet and the model sees a sensible resolution. PDFs are
+ * over the network and the model sees a sensible resolution. PDFs are
  * rendered to images here, because the local model can't read PDFs.
  */
 
@@ -15,7 +15,7 @@ const MAX_EDGE = 1600
 const MAX_TALL_EDGE = 2400 // long receipts keep more height
 const MAX_PIXELS = 1_600_000
 const MAX_PDF_PAGES = 4
-/** Pages per scan (the server's limit). */
+/** Pages per scan (the engine's limit). */
 export const MAX_SCAN_PAGES = 6
 export async function loadImage(
   file: Blob,
@@ -246,7 +246,7 @@ export async function uploadScan(input: ScanInput): Promise<Receipt> {
 
 /**
  * Add part(s) of a long receipt to an existing scan, below the others or
- * ("start") above them. The server reads it again with all parts.
+ * ("start") above them. The engine reads it again with all parts.
  */
 export async function addScanPages(
   receipt: Pick<Receipt, "id" | "pageCount">,

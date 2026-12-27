@@ -554,7 +554,7 @@ export async function receiptAction(
       await api.POST("/api/receipts/{id}/done", { params: { path: { id } } }),
     )
   }
-  // Lists refresh from the server's "receipts changed" push.
+  // Lists refresh from the engine's "receipts changed" event.
 }
 
 export async function saveCorrections(

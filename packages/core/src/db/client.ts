@@ -7,9 +7,8 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite"
 import * as schema from "./schemas"
 
 /**
- * The on-device database: PGlite, Postgres compiled to WebAssembly. Same
- * SQL, same numeric(78,0) money columns as the old server, stored in the
- * app's IndexedDB on the phone (`idb://…`) or in memory for tests.
+ * The on-device database: PGlite, Postgres compiled to WebAssembly, with
+ * numeric(78,0) money columns. Stored in the app's IndexedDB on the phone (`idb://…`) or in memory for tests.
  */
 
 export type Database = PgliteDatabase<typeof schema>

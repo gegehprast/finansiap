@@ -28,7 +28,7 @@ export class ApiError extends Error {
     this.details = details
   }
 
-  /** First field-level message, if the server sent validation details. */
+  /** First field-level message, if the engine sent validation details. */
   public get fieldMessage(): string | null {
     if (Array.isArray(this.details)) {
       const first = this.details[0] as

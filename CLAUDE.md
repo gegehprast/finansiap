@@ -4,7 +4,7 @@ Offline personal finance app for Android (Capacitor). The "server" runs inside t
 
 ## Layout
 
-- `packages/core`: the engine. It used to be the backend and now runs in the app's WebView, and in Bun for tests.
+- `packages/core`: the engine (the app's backend). It runs in the app's WebView, and in Bun for tests.
   - `src/app.ts`: `startCore()`, `localFetch()` (answers a `Request` in-process via BunKit's `handleRequest`), `onEvent()`, `onResume()`.
   - `src/routes/`: thin handlers. They validate with Zod, call a service, and map `AppError` → response via `fail()`. The UI calls these paths exactly as if they were HTTP.
   - `src/services/`: business logic, one module per area: `transactions`, `wallets`, `reports`, `receipts`, `users`, `prices`, `recurring`, `settings`, `backup`/`device-backup`.
@@ -14,7 +14,6 @@ Offline personal finance app for Android (Capacitor). The "server" runs inside t
   - `src/core/redis.ts`: an in-memory stand-in for the few Redis commands used (locks, cache, queue). It isn't Redis.
   - `src/core/net.ts`: `outboundFetch`. The app swaps in native HTTP on the phone. All calls that leave the device go through it.
   - `tests/integration/routes/finance.routes.test.ts`: the end-to-end ledger behaviour, through `localFetch` on an in-memory PGlite. Keep it green.
-  - `scripts/export-server.ts`: a one-time export from the old server's Postgres into a backup zip.
 - `apps/frontend`: the React UI and the Capacitor wrapper (`android/`, `capacitor.config.ts`).
   - `src/lib/engine.ts`: starts the engine (PGlite at `idb://finansiap`, receipt files via Capacitor Filesystem, native HTTP), and `engineFetch`.
   - `src/lib/api.ts`: the typed openapi-fetch client over `engineFetch`. `appFetch` makes raw requests (multipart, blobs).

@@ -16,7 +16,7 @@ import { and, desc, eq, isNotNull, lte, sql } from "drizzle-orm"
  * Crypto: CoinGecko simple price (free, no key)
  * Manual: assets.manual_usd_price always wins.
  *
- * Only public price data is fetched — no user data ever leaves the server.
+ * Only public price data is fetched — no user data ever leaves the phone.
  */
 
 export type PriceMap = Map<string, number> // assetId -> USD per 1 unit

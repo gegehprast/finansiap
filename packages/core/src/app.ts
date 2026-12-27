@@ -19,9 +19,8 @@ import {
 } from "@core/workers/inference-worker"
 
 /**
- * The on-device engine. What used to be the server runs inside the app:
- * the same routes and services, PGlite instead of Postgres, the phone's
- * storage for receipt images. The UI talks to it through localFetch(),
+ * The on-device engine: routes and services over PGlite (Postgres in
+ * WebAssembly), with receipt images in the phone's storage. The UI talks to it through localFetch(),
  * a fetch() that never leaves the device.
  */
 

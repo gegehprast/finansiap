@@ -439,7 +439,7 @@ function DropOverlay() {
   )
 }
 
-/** Files shared into the PWA (Web Share Target) are parked by the service worker. */
+/** Keyboard shortcuts: n or + opens Add. A launch URL with ?add=1 does too. */
 function useShortcuts() {
   const ui = useUi()
   const [, navigate] = useLocation()

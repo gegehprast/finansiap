@@ -14,7 +14,6 @@
         "typecheck": "bun run core:typecheck && bun run frontend:typecheck && cd packages/shared && bun run typecheck",
         "openapi:generate": "cd packages/core && bun run openapi:generate",
         "db:generate": "cd packages/core && bun run db:generate",
-        "export-server": "cd packages/core && bun run export-server",
         "check": "bunx --bun biome check --write",
         "format": "bunx --bun biome format --write",
         "lint": "bun run scripts/lint.ts",
