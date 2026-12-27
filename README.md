@@ -110,3 +110,7 @@ When you save, merchant aliases and categories are learned, and your corrections
 **Network.** The only calls that leave the phone are the scanner endpoint you set and the public price feeds. On the phone they go through native HTTP, which allows plain-http servers on your own network.
 
 **Backups.** A `.zip` with `manifest.json`, `tables/<name>.json` (each table as Postgres' own JSON, so 78-digit amounts stay exact) and `files/<path>` for photos. Importing replaces every row in one transaction, then the photos. Older backups import into newer versions; columns they don't have get defaults.
+
+## License
+
+[MIT](LICENSE). Third-party code is listed in [THIRD_PARTY.md](THIRD_PARTY.md).
